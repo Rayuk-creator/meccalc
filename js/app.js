@@ -16,6 +16,7 @@
     history: store.get('history', []),
     topic: store.get('topic', 'flessione'),
     calcId: store.get('calc', null),
+    mDown: store.get('mDown', true), // Mf positivo verso il basso (lato fibre tese)
   };
 
   function toast(msg) {
@@ -382,7 +383,22 @@
       res.appendChild(b);
     });
     out.appendChild(res);
-    if (r.beam) out.appendChild(beamSVG(r.beam));
+    if (r.beam) {
+      const opt = el('div', 'row');
+      opt.appendChild(el('label', 'lab', 'Diagramma del momento: valori positivi disegnati'));
+      const sel = el('select', 'sel');
+      [['down', 'verso il basso (lato delle fibre tese)'], ['up', 'verso l’alto']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; sel.appendChild(o); });
+      sel.value = state.mDown ? 'down' : 'up';
+      opt.appendChild(sel);
+      out.appendChild(opt);
+      let fig = beamSVG(r.beam);
+      out.appendChild(fig);
+      sel.addEventListener('change', e => {
+        e.stopPropagation();
+        state.mDown = sel.value === 'down'; store.set('mDown', state.mDown);
+        const nf = beamSVG(r.beam); fig.replaceWith(nf); fig = nf;
+      });
+    }
     const det = el('details', 'steps'); det.open = true;
     det.appendChild(el('summary', '', 'Passaggi (unità: N, mm, MPa = N/mm²)'));
     const ol = el('ol');
@@ -448,7 +464,7 @@
       let d = 'M' + sx(0) + ',' + y0;
       xs.forEach((x, i) => { d += ' L' + sx(x).toFixed(2) + ',' + sy(vals[i]).toFixed(2); });
       d += ' L' + sx(L) + ',' + y0 + ' Z';
-      add('path', { d: d, class: down ? 'dM' : 'dT' });
+      add('path', { d: d, class: fn === b.Mx ? 'dM' : 'dT' });
       add('line', { x1: X0, y1: y0, x2: X1, y2: y0, class: 'axis' });
       // etichette valori estremi
       let iMax = 0, iMin = 0;
@@ -462,7 +478,7 @@
       lab(iMax); if (iMin !== iMax && Math.abs(vals[iMin] - vals[iMax]) > mx * 1e-6) lab(iMin);
     }
     diagram(b.T, 170, 255, 'Taglio T', 'force', false);
-    diagram(b.Mx, 330, 450, 'Momento flettente Mf (disegnato dal lato delle fibre tese)', 'moment', true);
+    diagram(b.Mx, 330, 450, state.mDown ? 'Momento flettente Mf (positivo verso il basso, lato delle fibre tese)' : 'Momento flettente Mf (positivo verso l’alto)', 'moment', state.mDown);
     return svg;
   }
 
