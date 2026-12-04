@@ -1,0 +1,490 @@
+/* MeccaCalc — interfaccia */
+(function () {
+  'use strict';
+  const C = window.Core;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('meccalc:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('meccalc:' + k, JSON.stringify(v)); } catch (e) { /* memoria non disponibile */ } },
+  };
+
+  const state = {
+    angle: store.get('angle', 'deg'),
+    ans: store.get('ans', 0),
+    history: store.get('history', []),
+    topic: store.get('topic', 'flessione'),
+    calcId: store.get('calc', null),
+  };
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.hidden = true; }, 1800);
+  }
+
+  /* ======================= SCHEDE ======================= */
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  function showView(v) {
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+    store.set('view', v);
+  }
+
+  /* ======================= CALCOLATRICE ======================= */
+  const expr = $('#expr');
+  const KEYS = [
+    ['DEG', 'mode'], ['ANS', 'ins:ans'], ['(', 'ins:('], [')', 'ins:)'], ['⌫', 'back'], ['AC', 'clear'],
+    ['sin', 'ins:sin('], ['cos', 'ins:cos('], ['tan', 'ins:tan('], ['√', 'ins:√('], ['x²', 'ins:^2'], ['xʸ', 'ins:^'],
+    ['sin⁻¹', 'ins:asin('], ['cos⁻¹', 'ins:acos('], ['tan⁻¹', 'ins:atan('], ['∛', 'ins:cbrt('], ['ln', 'ins:ln('], ['log', 'ins:log('],
+    ['7', 'ins:7'], ['8', 'ins:8'], ['9', 'ins:9'], ['÷', 'ins:÷'], ['π', 'ins:π'], ['n!', 'ins:!'],
+    ['4', 'ins:4'], ['5', 'ins:5'], ['6', 'ins:6'], ['×', 'ins:×'], ['e', 'ins:e'], ['|x|', 'ins:abs('],
+    ['1', 'ins:1'], ['2', 'ins:2'], ['3', 'ins:3'], ['−', 'ins:−'], ['x⁻¹', 'ins:^(−1)'], ['eˣ', 'ins:exp('],
+    ['0', 'ins:0'], [',', 'ins:,'], ['×10ⁿ', 'ins:E'], ['+', 'ins:+'], ['=', 'eq'],
+  ];
+  const keys = $('#keys');
+  KEYS.forEach(([lab, act]) => {
+    const b = el('button', 'key', lab);
+    b.type = 'button';
+    b.dataset.act = act;
+    if (/^ins:[0-9,]$/.test(act)) b.classList.add('num');
+    else if (/^ins:[÷×−+]$/.test(act)) b.classList.add('op');
+    else if (act === 'eq') b.classList.add('eq');
+    else if (act === 'clear' || act === 'back') b.classList.add('del');
+    else b.classList.add('fn');
+    if (act === 'mode') b.id = 'modeKey';
+    keys.appendChild(b);
+  });
+  keys.addEventListener('click', e => {
+    const b = e.target.closest('.key');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act.startsWith('ins:')) insert(act.slice(4));
+    else if (act === 'back') backspace();
+    else if (act === 'clear') { expr.value = ''; afterEdit(); }
+    else if (act === 'eq') commit();
+    else if (act === 'mode') { state.angle = state.angle === 'deg' ? 'rad' : 'deg'; store.set('angle', state.angle); updateMode(); afterEdit(); }
+  });
+  // evita che il tocco sui tasti tolga il cursore dal campo
+  keys.addEventListener('mousedown', e => { if (e.target.closest('.key')) e.preventDefault(); });
+
+  function toExprString(v) {
+    // risultato riscritto in forma riutilizzabile: virgola decimale, E per l'esponente
+    return String(Number(v.toPrecision(12))).replace('e+', 'E').replace('e', 'E').replace('.', ',');
+  }
+  function insert(t) {
+    let [s, en] = [expr.selectionStart, expr.selectionEnd];
+    if (typeof s !== 'number') { s = en = expr.value.length; }
+    // dopo un risultato, un operatore continua dal risultato (ANS)
+    if (expr.dataset.done === '1') {
+      if (/^[÷×−+^!]/.test(t)) { expr.value = 'ans'; s = en = 3; }
+      else { expr.value = ''; s = en = 0; }
+      expr.dataset.done = '';
+    }
+    expr.value = expr.value.slice(0, s) + t + expr.value.slice(en);
+    const p = s + t.length;
+    expr.setSelectionRange(p, p);
+    afterEdit();
+  }
+  function backspace() {
+    let s = expr.selectionStart, en = expr.selectionEnd;
+    if (typeof s !== 'number') s = en = expr.value.length;
+    expr.dataset.done = '';
+    if (s !== en) { expr.value = expr.value.slice(0, s) + expr.value.slice(en); expr.setSelectionRange(s, s); }
+    else if (s > 0) {
+      // cancella un nome di funzione intero (es. «sin(»)
+      const before = expr.value.slice(0, s);
+      const m = before.match(/(asin|acos|atan|sin|cos|tan|cbrt|ln|log|exp|abs|ans)\($|ans$/);
+      const n = m ? m[0].length : 1;
+      expr.value = before.slice(0, -n) + expr.value.slice(s);
+      expr.setSelectionRange(s - n, s - n);
+    }
+    afterEdit();
+  }
+  function afterEdit() {
+    const p = $('#preview');
+    p.classList.remove('err');
+    if (!expr.value.trim()) { p.textContent = ''; return; }
+    try { p.textContent = '= ' + C.fmt(C.evaluate(expr.value, { angle: state.angle, ans: state.ans }), 12); }
+    catch (e) { p.textContent = ''; }
+  }
+  function commit() {
+    const src = expr.value.trim();
+    if (!src) return;
+    const p = $('#preview');
+    try {
+      const v = C.evaluate(src, { angle: state.angle, ans: state.ans });
+      state.ans = v; store.set('ans', v);
+      state.history.push({ e: src, v: v });
+      if (state.history.length > 50) state.history.shift();
+      store.set('history', state.history);
+      renderHistory();
+      expr.value = toExprString(v);
+      expr.dataset.done = '1';
+      p.textContent = ''; p.classList.remove('err');
+    } catch (e) {
+      p.textContent = e.message; p.classList.add('err');
+    }
+  }
+  expr.addEventListener('input', () => { expr.dataset.done = ''; afterEdit(); });
+  expr.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+
+  function renderHistory() {
+    const h = $('#history');
+    h.innerHTML = '';
+    state.history.slice(-30).forEach(item => {
+      const li = el('li');
+      const a = el('button', 'h-expr', item.e); a.type = 'button';
+      const b = el('button', 'h-val', '= ' + C.fmt(item.v, 12)); b.type = 'button';
+      a.addEventListener('click', () => { expr.value = item.e; expr.dataset.done = ''; afterEdit(); });
+      b.addEventListener('click', () => { insert('ans'); state.ans = item.v; store.set('ans', item.v); afterEdit(); toast('Valore messo in ANS'); });
+      li.append(a, b);
+      h.appendChild(li);
+    });
+    h.scrollTop = h.scrollHeight;
+  }
+  function updateMode() {
+    const t = state.angle === 'deg' ? 'DEG' : 'RAD';
+    $('#angleBadge').textContent = t;
+    $('#modeKey').textContent = t === 'DEG' ? 'DEG → RAD' : 'RAD → DEG';
+  }
+
+  /* ======================= CALCOLI DI MECCANICA ======================= */
+  const topicsBox = $('#topics'), listBox = $('#calcList'), panel = $('#calcPanel');
+
+  function renderTopics() {
+    topicsBox.innerHTML = '';
+    C.TOPICS.forEach(t => {
+      const b = el('button', 'chip' + (t.id === state.topic ? ' active' : ''), t.label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        state.topic = t.id; store.set('topic', t.id);
+        const first = C.CALCS.filter(c => c.topic === t.id)[0];
+        state.calcId = first.id; store.set('calc', first.id);
+        renderTopics(); renderList(); renderCalc();
+      });
+      topicsBox.appendChild(b);
+    });
+  }
+  function renderList() {
+    listBox.innerHTML = '';
+    C.CALCS.filter(c => c.topic === state.topic).forEach(c => {
+      const b = el('button', 'item' + (c.id === state.calcId ? ' active' : ''), c.title);
+      b.type = 'button';
+      b.addEventListener('click', () => { state.calcId = c.id; store.set('calc', c.id); renderList(); renderCalc(); });
+      listBox.appendChild(b);
+    });
+  }
+
+  function unitSelect(q, cur) {
+    const s = el('select', 'unit');
+    C.UNITS[q].list.forEach(([u]) => { const o = el('option', '', u); o.value = u; if (u === cur) o.selected = true; s.appendChild(o); });
+    if (C.UNITS[q].list.length === 1) s.hidden = true;
+    return s;
+  }
+
+  function parseField(str) {
+    const t = String(str || '').trim();
+    if (!t) return null;
+    return C.evaluate(t, { angle: state.angle, ans: state.ans });
+  }
+
+  function renderCalc() {
+    const calc = C.CALCS.filter(c => c.id === state.calcId)[0] || C.CALCS.filter(c => c.topic === state.topic)[0];
+    state.calcId = calc.id;
+    panel.innerHTML = '';
+    const saved = store.get('form:' + calc.id, {});
+
+    const head = el('div', 'phead');
+    head.appendChild(el('h2', '', calc.title));
+    const tools = el('div', 'ptools');
+    const bEx = el('button', 'btn ghost', 'Esempio'); bEx.type = 'button';
+    const bCl = el('button', 'btn ghost', 'Pulisci'); bCl.type = 'button';
+    tools.append(bEx, bCl);
+    head.appendChild(tools);
+    panel.appendChild(head);
+
+    const fbox = el('div', 'formula');
+    calc.formula.forEach(f => fbox.appendChild(el('div', '', f)));
+    panel.appendChild(fbox);
+    if (calc.note) panel.appendChild(el('p', 'note', calc.note));
+
+    const form = el('div', 'form');
+    panel.appendChild(form);
+    const out = el('div', 'out');
+    panel.appendChild(out);
+
+    // ---- campi ----
+    const fields = {}; // k -> {row, get(), set(), ...}
+    calc.inputs.forEach(inp => {
+      const row = el('div', 'row');
+      const lab = el('label', 'lab', inp.label + (inp.optional && !/facoltativ/.test(inp.label) ? ' (facoltativo)' : ''));
+      row.appendChild(lab);
+      const sv = saved[inp.k] || {};
+      if (inp.kind === 'select') {
+        const s = el('select', 'sel');
+        Object.keys(inp.options).forEach(k => { const o = el('option', '', inp.options[k]); o.value = k; s.appendChild(o); });
+        if (sv.v && inp.options[sv.v]) s.value = sv.v;
+        row.appendChild(s);
+        fields[inp.k] = { row: row, inp: inp, raw: () => ({ v: s.value }), set: o => { if (o && inp.options[o]) s.value = o; else s.selectedIndex = 0; }, value: () => s.value, filled: () => true };
+      } else if (inp.kind === 'section') {
+        const box = el('div', 'secbox');
+        const s = el('select', 'sel');
+        const shapes = Object.keys(C.SHAPES).filter(k => !(inp.noArea && k === 'area'));
+        if (inp.optional) { const o = el('option', '', '— nessuna —'); o.value = 'none'; s.appendChild(o); }
+        shapes.forEach(k => { const o = el('option', '', C.SHAPES[k].label); o.value = k; s.appendChild(o); });
+        if (sv.shape && (sv.shape === 'none' || shapes.indexOf(sv.shape) >= 0)) s.value = sv.shape;
+        const dimsBox = el('div', 'dims');
+        const uLen = unitSelect('length', sv.u || 'mm');
+        const uArea = unitSelect('area', sv.ua || 'mm²');
+        box.append(s, dimsBox);
+        row.appendChild(box);
+        let dimInputs = {};
+        const draw = (vals) => {
+          dimsBox.innerHTML = '';
+          dimInputs = {};
+          if (s.value === 'none') return;
+          C.SHAPES[s.value].dims.forEach(([k, l]) => {
+            const r = el('div', 'dim');
+            r.appendChild(el('span', 'dlab', l));
+            const i = el('input', 'num'); i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off';
+            i.value = (vals && vals[k]) || '';
+            r.appendChild(i);
+            dimInputs[k] = i;
+            dimsBox.appendChild(r);
+          });
+          const ur = el('div', 'dim');
+          ur.appendChild(el('span', 'dlab', 'unità'));
+          ur.appendChild(s.value === 'area' ? uArea : uLen);
+          dimsBox.appendChild(ur);
+        };
+        draw(sv);
+        s.addEventListener('change', () => { draw({}); update(); });
+        fields[inp.k] = {
+          row: row, inp: inp,
+          raw: () => { const o = { shape: s.value, u: uLen.value, ua: uArea.value }; Object.keys(dimInputs).forEach(k => { o[k] = dimInputs[k].value; }); return o; },
+          set: o => { s.value = (o && o.shape) || (inp.optional ? 'none' : shapes[0]); draw(o || {}); },
+          filled: () => s.value === 'none' || Object.keys(dimInputs).every(k => dimInputs[k].value.trim() !== ''),
+          empty: () => s.value === 'none',
+          value: () => {
+            if (s.value === 'none') return null;
+            const d = {};
+            const f = s.value === 'area' ? C.unitFactor('area', uArea.value) : C.unitFactor('length', uLen.value);
+            Object.keys(dimInputs).forEach(k => {
+              const x = parseField(dimInputs[k].value);
+              if (x === null) throw new C.CalcError('Manca la dimensione ' + k);
+              d[k] = x * f;
+            });
+            return C.section(s.value, d);
+          },
+        };
+      } else {
+        const wrap = el('div', 'inwrap');
+        const i = el('input', 'num'); i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off';
+        i.value = sv.v !== undefined ? sv.v : (inp.def || '');
+        const u = unitSelect(inp.q, sv.u || inp.u);
+        wrap.append(i, u);
+        row.appendChild(wrap);
+        if (inp.hint) row.appendChild(el('div', 'hint', inp.hint));
+        fields[inp.k] = {
+          row: row, inp: inp,
+          raw: () => ({ v: i.value, u: u.value }),
+          set: o => { i.value = o !== undefined ? o : (inp.def || ''); },
+          filled: () => i.value.trim() !== '',
+          empty: () => i.value.trim() === '',
+          value: () => { const x = parseField(i.value); return x === null ? undefined : x * C.unitFactor(inp.q, u.value); },
+        };
+      }
+      form.appendChild(row);
+    });
+
+    function currentSelects() {
+      const v = {};
+      calc.inputs.forEach(inp => { if (inp.kind === 'select') v[inp.k] = fields[inp.k].value(); });
+      return v;
+    }
+
+    function update() {
+      // visibilità condizionata
+      const sel = currentSelects();
+      calc.inputs.forEach(inp => { fields[inp.k].row.hidden = inp.show ? !inp.show(sel) : false; });
+      // salvataggio
+      const sv = {};
+      Object.keys(fields).forEach(k => { sv[k] = fields[k].raw(); });
+      store.set('form:' + calc.id, sv);
+      // calcolo
+      out.innerHTML = '';
+      const active = calc.inputs.filter(inp => !fields[inp.k].row.hidden);
+      const missing = active.filter(inp => !inp.optional && !fields[inp.k].filled());
+      if (missing.length) {
+        out.appendChild(el('p', 'wait', 'Inserisci: ' + missing.map(m => m.label.replace(/ \(.*\)$/, '')).join(', ')));
+        return;
+      }
+      try {
+        const v = Object.assign({}, sel);
+        active.forEach(inp => {
+          if (inp.kind === 'select') return;
+          const f = fields[inp.k];
+          if (inp.optional && f.empty && f.empty()) { v[inp.k] = undefined; return; }
+          if (inp.kind === 'section' && !f.filled()) throw new C.CalcError('Completa le dimensioni della sezione');
+          v[inp.k] = f.value();
+        });
+        renderResult(out, calc.run(v));
+      } catch (e) {
+        out.appendChild(el('p', 'error', e instanceof C.CalcError ? e.message : 'Errore: ' + e.message));
+        if (!(e instanceof C.CalcError)) console.error(e);
+      }
+    }
+
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    bEx.addEventListener('click', () => {
+      const ex = calc.example || {};
+      calc.inputs.forEach(inp => {
+        const f = fields[inp.k];
+        if (inp.kind === 'select') f.set(ex[inp.k]);
+        else if (inp.kind === 'section') f.set(ex[inp.k]);
+        else f.set(ex[inp.k]);
+      });
+      // l'esempio usa le unità predefinite
+      form.querySelectorAll('.inwrap select.unit').forEach((s, idx) => { const inp = calc.inputs.filter(x => !x.kind)[idx]; if (inp) s.value = inp.u; });
+      form.querySelectorAll('.secbox select.unit').forEach(s => { s.value = s.options[0].value; });
+      update();
+    });
+    bCl.addEventListener('click', () => {
+      calc.inputs.forEach(inp => fields[inp.k].set(inp.kind === 'section' ? null : (inp.kind === 'select' ? null : undefined)));
+      update();
+    });
+    update();
+  }
+
+  function renderResult(out, r) {
+    if (r.check) {
+      const c = el('div', 'check ' + (r.check.ok ? 'ok' : 'ko'));
+      r.check.text.split('\n').forEach(t => c.appendChild(el('div', '', t)));
+      out.appendChild(c);
+    }
+    const res = el('div', 'results');
+    r.res.forEach(x => {
+      if (typeof x.val !== 'number' || isNaN(x.val)) return;
+      const b = el('button', 'res'); b.type = 'button';
+      b.appendChild(el('span', 'rl', x.l));
+      const main = el('span', 'rv');
+      main.appendChild(el('b', '', x.sym + ' = '));
+      main.appendChild(document.createTextNode(C.fq(x.val, x.q)));
+      b.appendChild(main);
+      const alts = (C.ALT[x.q] || []).map(([u, f]) => C.fmt(x.val / f) + ' ' + u);
+      if (alts.length) b.appendChild(el('span', 'ra', '= ' + alts.join(' = ')));
+      b.title = 'Tocca per usare il valore nella calcolatrice (ANS)';
+      b.addEventListener('click', () => { state.ans = x.val; store.set('ans', x.val); toast(x.sym + ' messo in ANS (' + C.fq(x.val, x.q) + ')'); });
+      res.appendChild(b);
+    });
+    out.appendChild(res);
+    if (r.beam) out.appendChild(beamSVG(r.beam));
+    const det = el('details', 'steps'); det.open = true;
+    det.appendChild(el('summary', '', 'Passaggi (unità: N, mm, MPa = N/mm²)'));
+    const ol = el('ol');
+    r.steps.forEach(s => { if (s) ol.appendChild(el('li', '', s)); });
+    det.appendChild(ol);
+    out.appendChild(det);
+  }
+
+  /* ---------- diagrammi della trave ---------- */
+  function beamSVG(b) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const W = 640, X0 = 50, X1 = 590, L = b.l;
+    const sx = x => X0 + (X1 - X0) * x / L;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' 480');
+    svg.setAttribute('class', 'beam');
+    const add = (tag, at, txt) => { const e = document.createElementNS(NS, tag); Object.keys(at).forEach(k => e.setAttribute(k, at[k])); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+
+    // --- schema ---
+    const yb = 80;
+    const cant = b.kind.indexOf('mens') === 0;
+    const distributed = b.kind === 'app_q' || b.kind === 'mens_q';
+    add('text', { x: 10, y: 20, class: 'ttl' }, 'Schema');
+    if (distributed) {
+      add('rect', { x: X0, y: yb - 38, width: X1 - X0, height: 12, class: 'qload' });
+      for (let i = 0; i <= 10; i++) { const x = X0 + (X1 - X0) * i / 10; add('line', { x1: x, y1: yb - 26, x2: x, y2: yb - 6, class: 'arrow', 'marker-end': 'url(#ah)' }); }
+    } else {
+      const xa = b.jumps ? b.jumps[0] : L;
+      add('line', { x1: sx(xa), y1: yb - 48, x2: sx(xa), y2: yb - 6, class: 'arrow big', 'marker-end': 'url(#ah)' });
+      add('text', { x: sx(xa) + 6, y: yb - 36, class: 'lbl' }, 'F');
+    }
+    const defs = add('defs', {});
+    defs.innerHTML = '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahead"/></marker>';
+    add('line', { x1: X0, y1: yb, x2: X1, y2: yb, class: 'beamline' });
+    if (cant) {
+      add('rect', { x: X0 - 14, y: yb - 30, width: 14, height: 60, class: 'wall' });
+      for (let i = 0; i < 6; i++) add('line', { x1: X0 - 14, y1: yb - 24 + i * 10, x2: X0 - 4, y2: yb - 30 + i * 10, class: 'hatch' });
+    } else {
+      [X0, X1].forEach((x, i) => {
+        add('path', { d: 'M' + x + ',' + yb + ' l-10,18 h20 z', class: 'support' });
+        add('text', { x: x - 4, y: yb + 34, class: 'lbl' }, i ? 'B' : 'A');
+      });
+    }
+    add('text', { x: (X0 + X1) / 2, y: yb + 34, class: 'lbl mid' }, 'l = ' + C.fq(L, 'length'));
+
+    // --- diagrammi ---
+    const N = 240;
+    const xs = [];
+    for (let i = 0; i <= N; i++) xs.push(L * i / N);
+    (b.jumps || []).forEach(a => { xs.push(a - 1e-9 * L, a + 1e-9 * L); });
+    xs.sort((p, q) => p - q);
+
+    function diagram(fn, top, bottom, title, q, down) {
+      const vals = xs.map(fn);
+      const mx = Math.max.apply(null, vals.map(Math.abs)) || 1;
+      // il diagramma occupa tutto il riquadro, qualunque sia il segno dei valori
+      const pos = Math.max(0, Math.max.apply(null, vals)), neg = Math.max(0, -Math.min.apply(null, vals));
+      const upExt = down ? neg : pos, downExt = down ? pos : neg;
+      const k = (bottom - top) / ((upExt + downExt) || 1);
+      const y0 = top + upExt * k;
+      const sy = v => y0 + (down ? 1 : -1) * v * k;
+      add('text', { x: 10, y: top - 22, class: 'ttl' }, title);
+      let d = 'M' + sx(0) + ',' + y0;
+      xs.forEach((x, i) => { d += ' L' + sx(x).toFixed(2) + ',' + sy(vals[i]).toFixed(2); });
+      d += ' L' + sx(L) + ',' + y0 + ' Z';
+      add('path', { d: d, class: down ? 'dM' : 'dT' });
+      add('line', { x1: X0, y1: y0, x2: X1, y2: y0, class: 'axis' });
+      // etichette valori estremi
+      let iMax = 0, iMin = 0;
+      vals.forEach((v, i) => { if (v > vals[iMax]) iMax = i; if (v < vals[iMin]) iMin = i; });
+      const lab = (i) => {
+        const v = vals[i]; if (Math.abs(v) < mx * 1e-9) return;
+        const x = Math.min(Math.max(sx(xs[i]), X0 + 100), X1 - 100);
+        const y = sy(v) + ((down ? v > 0 : v < 0) ? 16 : -6);
+        add('text', { x: x, y: y, class: 'val' }, C.fq(v, q, 4) + (q === 'moment' ? '  (' + C.fmt(v / 1e3, 4) + ' N·m)' : ''));
+      };
+      lab(iMax); if (iMin !== iMax && Math.abs(vals[iMin] - vals[iMax]) > mx * 1e-6) lab(iMin);
+    }
+    diagram(b.T, 170, 255, 'Taglio T', 'force', false);
+    diagram(b.Mx, 330, 450, 'Momento flettente Mf (disegnato dal lato delle fibre tese)', 'moment', true);
+    return svg;
+  }
+
+  /* ======================= INSTALLAZIONE (PWA) ======================= */
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('#installBtn').hidden = false; });
+  $('#installBtn').addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    try { await deferred.userChoice; } catch (e) { /* ignorato */ }
+    deferred = null; $('#installBtn').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
+
+  /* ======================= AVVIO ======================= */
+  updateMode();
+  renderHistory();
+  afterEdit();
+  if (!C.CALCS.some(c => c.id === state.calcId && c.topic === state.topic)) state.calcId = C.CALCS.filter(c => c.topic === state.topic)[0].id;
+  renderTopics(); renderList(); renderCalc();
+  showView(store.get('view', 'calc'));
+})();
