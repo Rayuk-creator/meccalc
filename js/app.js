@@ -157,24 +157,58 @@
 
   function renderTopics() {
     topicsBox.innerHTML = '';
-    C.TOPICS.forEach(t => {
+    const search = el('input', 'search'); search.type = 'search'; search.placeholder = 'Cerca un calcolo…'; search.value = state.q || '';
+    search.addEventListener('input', () => { state.q = search.value; renderList(); });
+    topicsBox.appendChild(search);
+    const areas = [];
+    C.TOPICS.forEach(t => { if (areas.indexOf(t.area) < 0) areas.push(t.area); });
+    const asel = el('select', 'sel areasel');
+    areas.forEach(a => { const o = el('option', '', a); o.value = a; asel.appendChild(o); });
+    const cur = (C.TOPICS.filter(t => t.id === state.topic)[0] || C.TOPICS[0]).area;
+    asel.value = cur;
+    asel.addEventListener('change', () => { const t = C.TOPICS.filter(x => x.area === asel.value)[0]; selectTopic(t.id); });
+    topicsBox.appendChild(asel);
+    const chips = el('div', 'chips');
+    C.TOPICS.filter(t => t.area === cur).forEach(t => {
       const b = el('button', 'chip' + (t.id === state.topic ? ' active' : ''), t.label);
       b.type = 'button';
-      b.addEventListener('click', () => {
-        state.topic = t.id; store.set('topic', t.id);
-        const first = C.CALCS.filter(c => c.topic === t.id)[0];
-        state.calcId = first.id; store.set('calc', first.id);
-        renderTopics(); renderList(); renderCalc();
-      });
-      topicsBox.appendChild(b);
+      b.addEventListener('click', () => selectTopic(t.id));
+      chips.appendChild(b);
     });
+    topicsBox.appendChild(chips);
   }
+  function selectTopic(id) {
+    state.topic = id; store.set('topic', id);
+    const first = C.CALCS.filter(c => c.topic === id)[0];
+    state.calcId = first.id; store.set('calc', first.id);
+    state.q = '';
+    renderTopics(); renderList(); renderCalc();
+  }
+  function norm(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function renderList() {
     listBox.innerHTML = '';
-    C.CALCS.filter(c => c.topic === state.topic).forEach(c => {
+    const q = norm((state.q || '').trim());
+    let list;
+    if (q) {
+      const words = q.split(/\s+/);
+      list = C.CALCS.filter(c => {
+        const t = C.TOPICS.filter(x => x.id === c.topic)[0];
+        const hay = norm(c.title + ' ' + t.label + ' ' + t.area + ' ' + c.formula.join(' ') + ' ' + (c.keywords || ''));
+        return words.every(w => hay.indexOf(w) >= 0);
+      });
+      if (!list.length) listBox.appendChild(el('p', 'wait', 'Nessun calcolo trovato'));
+    } else list = C.CALCS.filter(c => c.topic === state.topic);
+    list.forEach(c => {
       const b = el('button', 'item' + (c.id === state.calcId ? ' active' : ''), c.title);
       b.type = 'button';
-      b.addEventListener('click', () => { state.calcId = c.id; store.set('calc', c.id); renderList(); renderCalc(); });
+      if (q) { const t = C.TOPICS.filter(x => x.id === c.topic)[0]; b.appendChild(el('small', '', t.label)); }
+      b.addEventListener('click', () => {
+        state.calcId = c.id; store.set('calc', c.id);
+        if (c.topic !== state.topic) { state.topic = c.topic; store.set('topic', c.topic); }
+        if (q) { state.q = ''; renderTopics(); }
+        renderList(); renderCalc();
+        if (window.matchMedia('(max-width: 760px)').matches) panel.scrollIntoView({ behavior: 'smooth' });
+      });
       listBox.appendChild(b);
     });
   }
@@ -230,10 +264,20 @@
         if (sv.v && inp.options[sv.v]) s.value = sv.v;
         row.appendChild(s);
         fields[inp.k] = { row: row, inp: inp, raw: () => ({ v: s.value }), set: o => { if (o && inp.options[o]) s.value = o; else s.selectedIndex = 0; }, value: () => s.value, filled: () => true };
+      } else if (inp.kind === 'text') {
+        const i = el('input', 'num txtin'); i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false;
+        if (inp.placeholder) i.placeholder = inp.placeholder;
+        i.value = sv.v !== undefined ? sv.v : (inp.def || '');
+        row.appendChild(i);
+        if (inp.hint) row.appendChild(el('div', 'hint', inp.hint));
+        fields[inp.k] = {
+          row: row, inp: inp, raw: () => ({ v: i.value }), set: o => { i.value = o !== undefined ? o : (inp.def || ''); },
+          filled: () => i.value.trim() !== '', empty: () => i.value.trim() === '', value: () => i.value.trim(),
+        };
       } else if (inp.kind === 'section') {
         const box = el('div', 'secbox');
         const s = el('select', 'sel');
-        const shapes = Object.keys(C.SHAPES).filter(k => !(inp.noArea && k === 'area'));
+        const shapes = Object.keys(C.SHAPES).filter(k => !(inp.noArea && k === 'area') && (!inp.shapes || inp.shapes.indexOf(k) >= 0));
         if (inp.optional) { const o = el('option', '', '— nessuna —'); o.value = 'none'; s.appendChild(o); }
         shapes.forEach(k => { const o = el('option', '', C.SHAPES[k].label); o.value = k; s.appendChild(o); });
         if (sv.shape && (sv.shape === 'none' || shapes.indexOf(sv.shape) >= 0)) s.value = sv.shape;
@@ -304,7 +348,7 @@
           set: o => { i.value = o !== undefined ? o : (inp.def || ''); },
           filled: () => i.value.trim() !== '',
           empty: () => i.value.trim() === '',
-          value: () => { const x = parseField(i.value); return x === null ? undefined : x * C.unitFactor(inp.q, u.value); },
+          value: () => { const x = parseField(i.value); return x === null ? undefined : C.toBase(inp.q, u.value, x); },
         };
       }
       form.appendChild(row);
@@ -341,7 +385,7 @@
           if (inp.kind === 'section' && !f.filled()) throw new C.CalcError('Completa le dimensioni della sezione');
           v[inp.k] = f.value();
         });
-        renderResult(out, calc.run(v));
+        renderResult(out, calc.run(v), calc);
       } catch (e) {
         out.appendChild(el('p', 'error', e instanceof C.CalcError ? e.message : 'Errore: ' + e.message));
         if (!(e instanceof C.CalcError)) console.error(e);
@@ -370,14 +414,21 @@
     update();
   }
 
-  function renderResult(out, r) {
+  function renderResult(out, r, calc) {
     if (r.check) {
       const c = el('div', 'check ' + (r.check.ok ? 'ok' : 'ko'));
       r.check.text.split('\n').forEach(t => c.appendChild(el('div', '', t)));
       out.appendChild(c);
     }
     const res = el('div', 'results');
-    r.res.forEach(x => {
+    (r.res || []).forEach(x => {
+      if (x.text !== undefined) {
+        const t = el('div', 'res txt');
+        t.appendChild(el('span', 'rl', x.l));
+        t.appendChild(el('span', 'rv', x.text));
+        res.appendChild(t);
+        return;
+      }
       if (typeof x.val !== 'number' || isNaN(x.val)) return;
       const b = el('button', 'res'); b.type = 'button';
       b.appendChild(el('span', 'rl', x.l));
@@ -385,13 +436,28 @@
       main.appendChild(el('b', '', x.sym + ' = '));
       main.appendChild(document.createTextNode(C.fq(x.val, x.q)));
       b.appendChild(main);
-      const alts = (C.ALT[x.q] || []).map(([u, f]) => C.fmt(x.val / f) + ' ' + u);
+      const alts = (C.ALT[x.q] || []).map(([u, f, off]) => C.fmt((x.val - (off || 0)) / f) + ' ' + u);
       if (alts.length) b.appendChild(el('span', 'ra', '= ' + alts.join(' = ')));
       b.title = 'Tocca per usare il valore nella calcolatrice (ANS)';
       b.addEventListener('click', () => { state.ans = x.val; store.set('ans', x.val); toast(x.sym + ' messo in ANS (' + C.fq(x.val, x.q) + ')'); });
       res.appendChild(b);
     });
     out.appendChild(res);
+    if (r.table) {
+      const wrap = el('div', 'tablewrap');
+      const tb = el('table', 'tbl');
+      const thead = el('thead'); const trh = el('tr');
+      r.table.head.forEach(h => trh.appendChild(el('th', '', h)));
+      thead.appendChild(trh); tb.appendChild(thead);
+      const tbody = el('tbody');
+      r.table.rows.forEach(row => {
+        const tr = el('tr');
+        if (row.hl) tr.className = 'hl';
+        (row.cells || row).forEach(c => tr.appendChild(el('td', '', String(c))));
+        tbody.appendChild(tr);
+      });
+      tb.appendChild(tbody); wrap.appendChild(tb); out.appendChild(wrap);
+    }
     if (r.beam) {
       const opt = el('div', 'row');
       opt.appendChild(el('label', 'lab', 'Diagramma del momento: valori positivi disegnati'));
@@ -409,7 +475,8 @@
       });
     }
     const det = el('details', 'steps'); det.open = true;
-    det.appendChild(el('summary', '', 'Passaggi (unità: N, mm, MPa = N/mm²)'));
+    const area = calc ? (C.TOPICS.filter(t => t.id === calc.topic)[0] || {}).area : '';
+    det.appendChild(el('summary', '', area === 'Resistenza dei materiali' || area === 'Organi di macchine' ? 'Passaggi (unità: N, mm, MPa = N/mm²)' : 'Passaggi (unità del Sistema Internazionale salvo indicazione)'));
     const ol = el('ol');
     r.steps.forEach(s => { if (s) ol.appendChild(el('li', '', s)); });
     det.appendChild(ol);

@@ -211,17 +211,55 @@
 
   /* ======================= UNITÀ DI MISURA ======================= */
   // fattore = quante unità interne vale 1 unità indicata
+  const PI = Math.PI;
   const UNITS = {
     force:   { base: 'N',    list: [['N', 1], ['daN', 10], ['kN', 1e3]] },
     length:  { base: 'mm',   list: [['mm', 1], ['cm', 10], ['m', 1e3]] },
     area:    { base: 'mm²',  list: [['mm²', 1], ['cm²', 100], ['m²', 1e6]] },
-    stress:  { base: 'MPa',  list: [['MPa', 1], ['N/mm²', 1], ['GPa', 1e3], ['kPa', 1e-3], ['Pa', 1e-6]] },
+    stress:  { base: 'MPa',  list: [['MPa', 1], ['N/mm²', 1], ['GPa', 1e3], ['bar', 0.1], ['kPa', 1e-3], ['Pa', 1e-6]] },
     moment:  { base: 'N·mm', list: [['N·mm', 1], ['N·m', 1e3], ['daN·m', 1e4], ['kN·m', 1e6]] },
     dist:    { base: 'N/mm', list: [['N/mm', 1], ['N/m', 1e-3], ['daN/m', 1e-2], ['kN/m', 1]] },
     inertia: { base: 'mm⁴',  list: [['mm⁴', 1], ['cm⁴', 1e4]] },
     modulus: { base: 'mm³',  list: [['mm³', 1], ['cm³', 1e3]] },
     none:    { base: '',     list: [['', 1]] },
     percent: { base: '%',    list: [['%', 1]] },
+    // grandezze nel Sistema Internazionale (moduli diversi dalla resistenza dei materiali)
+    lenSI:   { base: 'm',    list: [['m', 1], ['mm', 1e-3], ['cm', 1e-2], ['km', 1e3]] },
+    areaSI:  { base: 'm²',   list: [['m²', 1], ['cm²', 1e-4], ['mm²', 1e-6]] },
+    volume:  { base: 'm³',   list: [['m³', 1], ['dm³ (litri)', 1e-3], ['cm³', 1e-6], ['mm³', 1e-9]] },
+    time:    { base: 's',    list: [['s', 1], ['min', 60], ['h', 3600]] },
+    speed:   { base: 'm/s',  list: [['m/s', 1], ['m/min', 1 / 60], ['km/h', 1 / 3.6]] },
+    accel:   { base: 'm/s²', list: [['m/s²', 1]] },
+    omega:   { base: 'rad/s', list: [['rad/s', 1], ['giri/min', 2 * PI / 60], ['giri/s', 2 * PI]] },
+    mass:    { base: 'kg',   list: [['kg', 1], ['g', 1e-3], ['t', 1e3]] },
+    torque:  { base: 'N·m',  list: [['N·m', 1], ['N·mm', 1e-3], ['daN·m', 10], ['kN·m', 1e3]] },
+    power:   { base: 'W',    list: [['W', 1], ['kW', 1e3], ['CV', 735.49875]] },
+    energy:  { base: 'J',    list: [['J', 1], ['kJ', 1e3], ['Wh', 3600], ['kWh', 3.6e6]] },
+    pressure:{ base: 'Pa',   list: [['Pa', 1], ['kPa', 1e3], ['bar', 1e5], ['MPa', 1e6], ['N/mm²', 1e6], ['atm', 101325]] },
+    flow:    { base: 'm³/s', list: [['m³/s', 1], ['L/s', 1e-3], ['L/min', 1e-3 / 60], ['m³/h', 1 / 3600]] },
+    tempK:   { base: 'K',    list: [['°C', 1, 273.15], ['K', 1, 0]] },
+    dtemp:   { base: 'K',    list: [['K (= °C di differenza)', 1]] },
+    density: { base: 'kg/m³', list: [['kg/m³', 1], ['kg/dm³', 1e3], ['g/cm³', 1e3]] },
+    cspec:   { base: 'J/(kg·K)', list: [['J/(kg·K)', 1], ['kJ/(kg·K)', 1e3]] },
+    rgas:    { base: 'J/(kg·K)', list: [['J/(kg·K)', 1]] },
+    alpha:   { base: '1/K',  list: [['1/K', 1], ['×10⁻⁶ 1/K', 1e-6]] },
+    kvisc:   { base: 'm²/s', list: [['m²/s', 1], ['mm²/s (cSt)', 1e-6]] },
+    massInertia: { base: 'kg·m²', list: [['kg·m²', 1]] },
+    freq:    { base: 'Hz',   list: [['Hz', 1], ['kHz', 1e3]] },
+    volt:    { base: 'V',    list: [['V', 1], ['mV', 1e-3], ['kV', 1e3]] },
+    amp:     { base: 'A',    list: [['A', 1], ['mA', 1e-3]] },
+    ohm:     { base: 'Ω',    list: [['Ω', 1], ['kΩ', 1e3], ['MΩ', 1e6]] },
+    farad:   { base: 'F',    list: [['F', 1], ['mF', 1e-3], ['µF', 1e-6], ['nF', 1e-9], ['pF', 1e-12]] },
+    henry:   { base: 'H',    list: [['H', 1], ['mH', 1e-3], ['µH', 1e-6]] },
+    resist:  { base: 'Ω·mm²/m', list: [['Ω·mm²/m', 1], ['Ω·m', 1e6]] },
+    va:      { base: 'VA',   list: [['VA', 1], ['kVA', 1e3]] },
+    var:     { base: 'var',  list: [['var', 1], ['kvar', 1e3]] },
+    angle:   { base: '°',    list: [['°', 1], ['rad', 180 / PI]] },
+    energyH: { base: 'J',    list: [['J', 1]] },
+    hardness:{ base: '',     list: [['', 1]] },
+    feed:    { base: 'mm/giro', list: [['mm/giro', 1]] },
+    feedz:   { base: 'mm/dente', list: [['mm/dente', 1]] },
+    mrr:     { base: 'cm³/min', list: [['cm³/min', 1]] },
   };
   // unità aggiuntive mostrate nei risultati
   const ALT = {
@@ -230,12 +268,26 @@
     area: [['cm²', 100]],
     inertia: [['cm⁴', 1e4]],
     modulus: [['cm³', 1e3]],
+    stress: [],
+    speed: [['m/min', 1 / 60], ['km/h', 1 / 3.6]],
+    omega: [['giri/min', 2 * PI / 60]],
+    power: [['kW', 1e3], ['CV', 735.49875]],
+    energy: [['kJ', 1e3], ['kWh', 3.6e6]],
+    pressure: [['bar', 1e5], ['MPa', 1e6]],
+    flow: [['L/min', 1e-3 / 60], ['m³/h', 1 / 3600]],
+    tempK: [['°C', 1, 273.15]],
+    torque: [['N·mm', 1e-3]],
+    volume: [['dm³ (litri)', 1e-3]],
+    time: [['min', 60]],
   };
-  function unitFactor(q, u) {
+  function unitEntry(q, u) {
     const L = UNITS[q].list;
-    for (let i = 0; i < L.length; i++) if (L[i][0] === u) return L[i][1];
+    for (let i = 0; i < L.length; i++) if (L[i][0] === u) return L[i];
     throw new Error('Unità sconosciuta ' + u);
   }
+  function unitFactor(q, u) { return unitEntry(q, u)[1]; }
+  function toBase(q, u, x) { const e = unitEntry(q, u); return x * e[1] + (e[2] || 0); }
+  function fromBase(q, u, x) { const e = unitEntry(q, u); return (x - (e[2] || 0)) / e[1]; }
   function fq(x, q, sig) { // valore + unità interna
     const u = UNITS[q] ? UNITS[q].base : '';
     return fmt(x, sig) + (u ? ' ' + u : '');
@@ -259,6 +311,8 @@
       case 'cerchio':
         pos('d');
         s.A = P * d.d * d.d / 4; s.J = P * Math.pow(d.d, 4) / 64; s.W = P * Math.pow(d.d, 3) / 32; s.ymax = d.d / 2; s.k = 4 / 3;
+        s.Jmin = s.J; s.Jp = 2 * s.J; s.Wt = P * Math.pow(d.d, 3) / 16;
+        s.steps.Jp = 'Jp = π·d⁴/32 = ' + fq(s.Jp, 'inertia'); s.steps.Wt = 'Wt = π·d³/16 = π·' + fmt(d.d) + '³/16 = ' + fq(s.Wt, 'modulus');
         s.steps.push('A = π·d²/4 = π·' + fmt(d.d) + '²/4 = ' + fq(s.A, 'area'));
         s.fJ = 'J = π·d⁴/64'; s.fW = 'W = π·d³/32'; s.fk = 'τmax = 4/3 · τmedia';
         s.steps.J = 'J = π·d⁴/64 = π·' + fmt(d.d) + '⁴/64 = ' + fq(s.J, 'inertia');
@@ -266,7 +320,7 @@
         break;
       case 'quadrato':
         pos('a');
-        s.A = d.a * d.a; s.J = Math.pow(d.a, 4) / 12; s.W = Math.pow(d.a, 3) / 6; s.ymax = d.a / 2; s.k = 1.5;
+        s.A = d.a * d.a; s.J = Math.pow(d.a, 4) / 12; s.W = Math.pow(d.a, 3) / 6; s.ymax = d.a / 2; s.k = 1.5; s.Jmin = s.J;
         s.steps.push('A = a² = ' + fmt(d.a) + '² = ' + fq(s.A, 'area'));
         s.steps.J = 'J = a⁴/12 = ' + fmt(d.a) + '⁴/12 = ' + fq(s.J, 'inertia');
         s.steps.W = 'W = a³/6 = ' + fmt(d.a) + '³/6 = ' + fq(s.W, 'modulus');
@@ -275,6 +329,7 @@
       case 'rettangolo':
         pos('b'); pos('h');
         s.A = d.b * d.h; s.J = d.b * Math.pow(d.h, 3) / 12; s.W = d.b * d.h * d.h / 6; s.ymax = d.h / 2; s.k = 1.5;
+        s.Jmin = Math.min(s.J, d.h * Math.pow(d.b, 3) / 12);
         s.steps.push('A = b·h = ' + fmt(d.b) + '·' + fmt(d.h) + ' = ' + fq(s.A, 'area'));
         s.steps.J = 'J = b·h³/12 = ' + fmt(d.b) + '·' + fmt(d.h) + '³/12 = ' + fq(s.J, 'inertia');
         s.steps.W = 'W = b·h²/6 = ' + fmt(d.b) + '·' + fmt(d.h) + '²/6 = ' + fq(s.W, 'modulus');
@@ -286,6 +341,8 @@
         const D = d.D, di = d.d;
         s.A = P * (D * D - di * di) / 4; s.J = P * (Math.pow(D, 4) - Math.pow(di, 4)) / 64; s.W = s.J / (D / 2); s.ymax = D / 2;
         s.k = 4 / 3 * (D * D + D * di + di * di) / (D * D + di * di);
+        s.Jmin = s.J; s.Jp = 2 * s.J; s.Wt = s.Jp / (D / 2);
+        s.steps.Jp = 'Jp = π·(D⁴ − d⁴)/32 = ' + fq(s.Jp, 'inertia'); s.steps.Wt = 'Wt = π·(D⁴ − d⁴)/(16·D) = ' + fq(s.Wt, 'modulus');
         s.steps.push('A = π·(D² − d²)/4 = π·(' + fmt(D) + '² − ' + fmt(di) + '²)/4 = ' + fq(s.A, 'area'));
         s.steps.J = 'J = π·(D⁴ − d⁴)/64 = π·(' + fmt(D) + '⁴ − ' + fmt(di) + '⁴)/64 = ' + fq(s.J, 'inertia');
         s.steps.W = 'W = J/(D/2) = π·(D⁴ − d⁴)/(32·D) = ' + fq(s.W, 'modulus');
@@ -299,6 +356,7 @@
         s.A = B * H - b * h; s.J = (B * Math.pow(H, 3) - b * Math.pow(h, 3)) / 12; s.W = s.J / (H / 2); s.ymax = H / 2;
         const S = (B * H * H - b * h * h) / 8; // momento statico di metà sezione rispetto all'asse neutro
         s.k = S * s.A / (s.J * (B - b));
+        s.Jmin = Math.min(s.J, (H * Math.pow(B, 3) - h * Math.pow(b, 3)) / 12);
         s.steps.push('A = B·H − b·h = ' + fmt(B) + '·' + fmt(H) + ' − ' + fmt(b) + '·' + fmt(h) + ' = ' + fq(s.A, 'area'));
         s.steps.J = 'J = (B·H³ − b·h³)/12 = ' + fq(s.J, 'inertia');
         s.steps.W = 'W = J/(H/2) = (B·H³ − b·h³)/(6·H) = ' + fq(s.W, 'modulus');
@@ -307,7 +365,7 @@
       }
       case 'area':
         pos('A');
-        s.A = d.A; s.J = NaN; s.W = NaN; s.k = NaN;
+        s.A = d.A; s.J = NaN; s.W = NaN; s.k = NaN; s.Jmin = NaN;
         s.steps.push('A = ' + fq(s.A, 'area'));
         break;
       default: throw new CalcError('Sezione sconosciuta');
@@ -416,12 +474,13 @@
     };
   }
 
+  const RM = 'Resistenza dei materiali';
   const TOPICS = [
-    { id: 'trazione', label: 'Trazione e compressione' },
-    { id: 'taglio', label: 'Taglio' },
-    { id: 'flessione', label: 'Flessione' },
-    { id: 'sezioni', label: 'Sezioni' },
-    { id: 'materiali', label: 'Tensioni ammissibili' },
+    { id: 'trazione', label: 'Trazione e compressione', area: RM },
+    { id: 'taglio', label: 'Taglio', area: RM },
+    { id: 'flessione', label: 'Flessione', area: RM },
+    { id: 'sezioni', label: 'Sezioni', area: RM },
+    { id: 'materiali', label: 'Tensioni ammissibili', area: RM },
   ];
 
   const DIMSHAPES = {
@@ -797,7 +856,32 @@
     steps.push('Arrotonda le dimensioni per eccesso alle misure unificate.');
   }
 
-  const Core = { fmt, fq, evaluate, CalcError, UNITS, ALT, unitFactor, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
+  /* ======================= CALCOLATORI A FORMULA ======================= */
+  // Una relazione tra più grandezze: l'utente sceglie quale calcolare.
+  function formulaCalc(o) {
+    const opts = {};
+    o.vars.forEach(x => { if (o.solve[x.k]) opts[x.k] = x.sym + ' – ' + x.label; });
+    const inputs = [{ k: 'trova', kind: 'select', label: 'Cosa vuoi calcolare?', options: opts }].concat(
+      o.vars.map(x => Object.assign({}, x, { label: x.label + ' ' + x.sym, show: v => v.trova !== x.k && (!x.show || x.show(v)) })));
+    return {
+      id: o.id, topic: o.topic, title: o.title, formula: o.formula, note: o.note, example: o.example, inputs: inputs,
+      run(v) {
+        const k = v.trova, X = o.vars.filter(x => x.k === k)[0];
+        o.vars.forEach(x => { if (x.k !== k && !x.optional && !(x.show && !x.show(v)) && v[x.k] === undefined) throw new CalcError('Manca ' + x.sym); });
+        const val = o.solve[k](v);
+        if (typeof val !== 'number' || !isFinite(val)) throw new CalcError('Con questi dati ' + X.sym + ' non si può calcolare (controlla i valori)');
+        const dati = o.vars.filter(x => x.k !== k && v[x.k] !== undefined && !(x.show && !x.show(v))).map(x => x.sym + ' = ' + fq(v[x.k], x.q)).join(' ;  ');
+        const steps = ['Dati: ' + dati, o.expr[k] + ' = ' + fq(val, X.q)];
+        if (o.extraSteps) o.extraSteps(v, val, steps);
+        return { res: [{ l: X.label, sym: X.sym, val: val, q: X.q }], steps: steps };
+      },
+    };
+  }
+
+  function addTopics(list) { list.forEach(t => TOPICS.push(t)); }
+  function addCalcs(list) { list.forEach(c => CALCS.push(c)); }
+
+  const Core = { fmt, fq, evaluate, CalcError, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);
