@@ -288,6 +288,15 @@
         const u = unitSelect(inp.q, sv.u || inp.u);
         wrap.append(i, u);
         row.appendChild(wrap);
+        if (inp.presets) {
+          const pr = el('div', 'presets');
+          row.appendChild(pr);
+          inp.presets.forEach(pv => {
+            const pb = el('button', 'preset', C.fmt(Number(pv)) + ' ' + inp.u); pb.type = 'button';
+            pb.addEventListener('click', () => { i.value = pv; u.value = inp.u; update(); });
+            pr.appendChild(pb);
+          });
+        }
         if (inp.hint) row.appendChild(el('div', 'hint', inp.hint));
         fields[inp.k] = {
           row: row, inp: inp,

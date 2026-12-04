@@ -1,6 +1,6 @@
 // Service worker: l'app funziona anche senza connessione.
 // Cambia VERSION a ogni aggiornamento dei file.
-const VERSION = 'meccalc-v2';
+const VERSION = 'meccalc-v3';
 const FILES = [
   './', 'index.html', 'css/style.css', 'js/core.js', 'js/app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',

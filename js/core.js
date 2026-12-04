@@ -482,7 +482,7 @@
       inputs: [
         { k: 'N', label: 'Sforzo normale N', q: 'force', u: 'N' },
         { k: 'l', label: 'Lunghezza iniziale l', q: 'length', u: 'mm' },
-        { k: 'E', label: 'Modulo di elasticità E', q: 'stress', u: 'MPa', def: '210000', hint: 'Acciaio ≈ 206 000–210 000 MPa: usa il valore del tuo testo' },
+        { k: 'E', label: 'Modulo di elasticità E', q: 'stress', u: 'MPa', def: '210000', presets: ['206000', '210000'], hint: 'Acciaio: 206 000 o 210 000 MPa, secondo il professore' },
         { k: 'sec', kind: 'section', label: 'Sezione' },
       ],
       example: { N: '25000', l: '2000', E: '210000', sec: { shape: 'cerchio', d: '20' } },
@@ -610,7 +610,7 @@
         { k: 'l', label: 'Luce l', q: 'length', u: 'm' },
         { k: 'a', label: 'Distanza a dal primo appoggio', q: 'length', u: 'm', show: v => !!BEAMS[v.schema].needA },
         { k: 'sec', kind: 'section', label: 'Sezione (facoltativa, per la freccia)', optional: true },
-        { k: 'E', label: 'Modulo di elasticità E (per la freccia)', q: 'stress', u: 'MPa', def: '210000', optional: true },
+        { k: 'E', label: 'Modulo di elasticità E (per la freccia)', q: 'stress', u: 'MPa', def: '210000', presets: ['206000', '210000'], optional: true },
       ],
       example: { schema: 'app_F_mezzo', F: '5000', l: '2', E: '210000', sec: { shape: 'none' } },
       run(v) {
