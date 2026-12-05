@@ -26,15 +26,21 @@
   <section id="view-calc" class="view active">
     <div class="calc">
       <div class="display">
+        <div class="status">
+          <span id="angleBadge" class="badge">DEG</span>
+          <span id="shiftBadge" class="badge shiftb" hidden>SHIFT</span>
+          <span id="memBadge" class="badge" hidden>M</span>
+          <button id="helpBtn" class="helpbtn" type="button">? Guida</button>
+        </div>
         <ol id="history" class="history"></ol>
         <div class="line">
-          <span id="angleBadge" class="badge">DEG</span>
           <input id="expr" class="expr" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0" aria-label="Espressione">
         </div>
         <div id="preview" class="preview" aria-live="polite"></div>
       </div>
+      <div id="varbar" class="varbar" hidden></div>
       <div class="keys" id="keys"></div>
-      <p class="tip">Suggerimento: la virgola è il separatore decimale. Tocca un risultato nella cronologia per riusarlo.</p>
+      <p class="tip">SHIFT e poi un tasto: usi la funzione scritta in piccolo sopra il tasto. Tocca «? Guida» per la spiegazione di tutti i tasti.</p>
     </div>
   </section>
 
@@ -49,6 +55,74 @@
     </div>
   </section>
 </main>
+
+<!-- ============ GUIDA DELLA CALCOLATRICE ============ -->
+<dialog id="help" class="help">
+  <div class="help-head">
+    <h2>Guida alla calcolatrice</h2>
+    <button id="helpClose" class="vb-close" type="button" aria-label="Chiudi">✕</button>
+  </div>
+  <div class="help-body">
+    <h3>Come si usa</h3>
+    <ul>
+      <li>Scrivi l'espressione con i tasti e premi <b>=</b>. Sotto vedi già il risultato mentre scrivi.</li>
+      <li>La <b>virgola</b> è il separatore decimale: 2,5 vale due e mezzo.</li>
+      <li>Dopo un risultato, se premi un operatore (+ − × ÷ x² …) il calcolo continua da quel risultato.</li>
+      <li>Tocca un'espressione nella cronologia per riscriverla, oppure il suo risultato per metterlo in <b>ANS</b>.</li>
+      <li>L'ordine delle operazioni è quello della matematica: prima parentesi, poi potenze e radici, poi × e ÷, infine + e −.</li>
+      <li>Puoi omettere il segno ×: <code>2π</code>, <code>3(4+1)</code>, <code>2A</code>. L'ultima parentesi chiusa si può non scrivere.</li>
+    </ul>
+
+    <h3>Il tasto SHIFT</h3>
+    <p>Ogni tasto con una scritta piccola in alto ha una <b>seconda funzione</b>. Premi <b>SHIFT</b> (le scritte piccole si colorano), poi il tasto: si usa la funzione scritta in piccolo. Dopo aver usato il tasto, SHIFT si spegne da solo.</p>
+
+    <h3>Tasti e funzioni</h3>
+    <div class="tablewrap"><table class="htable">
+      <tr><th>Tasto</th><th>Con SHIFT</th><th>Cosa fa</th><th>Esempio</th></tr>
+      <tr><td>DEG → RAD</td><td></td><td>Angoli in gradi (DEG) o radianti (RAD). La modalità è scritta in alto a sinistra.</td><td>sin(30) = 0,5 in DEG</td></tr>
+      <tr><td>sin cos tan</td><td>sin⁻¹ cos⁻¹ tan⁻¹</td><td>Seno, coseno, tangente e le funzioni inverse (l'angolo da un valore). Da tastiera vanno bene anche <code>sen</code>, <code>tg</code>, <code>arcsen</code>.</td><td>tan⁻¹(1) = 45</td></tr>
+      <tr><td>x²</td><td>x³</td><td>Quadrato e cubo.</td><td>12x² = 144</td></tr>
+      <tr><td>xʸ</td><td>ˣ√y</td><td>Potenza qualsiasi; radice di indice qualsiasi: prima l'indice, poi ˣ√, poi il numero.</td><td>2xʸ10 = 1024 · 4ˣ√(16) = 2 · 3ˣ√(−27) = −3</td></tr>
+      <tr><td>√</td><td>∛</td><td>Radice quadrata e radice cubica.</td><td>√(144) = 12</td></tr>
+      <tr><td>log</td><td>10ˣ</td><td>Logaritmo in base 10 e potenza di 10. Per un'altra base: <code>log(base ; numero)</code>, con «;» (SHIFT + virgola).</td><td>log(1000) = 3 · log(2;8) = 3</td></tr>
+      <tr><td>ln</td><td>eˣ</td><td>Logaritmo naturale e potenza di e.</td><td>ln(e) = 1</td></tr>
+      <tr><td>x⁻¹</td><td>n!</td><td>Reciproco (1 diviso il numero) e fattoriale.</td><td>4x⁻¹ = 0,25 · 5! = 120</td></tr>
+      <tr><td>°′″</td><td>→°′″</td><td>Scrive gradi, primi e secondi: premilo una volta dopo i gradi (°), una dopo i primi (′), una dopo i secondi (″). Con SHIFT mostra il risultato in gradi, primi e secondi.</td><td>12°30′ = 12,5</td></tr>
+      <tr><td>S⇔D</td><td>ENG</td><td>Mostra il risultato come frazione (ripremi per tornare ai decimali). ENG lo scrive con esponente multiplo di 3 e indica il prefisso (k, M, m, µ…).</td><td>0,75 → 3/4 · 0,0047 → 4,7 × 10⁻³ (milli)</td></tr>
+      <tr><td>%</td><td>|x|</td><td>Percentuale (divide per 100) e valore assoluto.</td><td>200×15% = 30 · |−7| = 7</td></tr>
+      <tr><td>π</td><td>e</td><td>Pi greco (3,14159…) e numero di Nepero (2,71828…).</td><td>π·20²/4 = 314,16</td></tr>
+      <tr><td>nCr</td><td>nPr</td><td>Combinazioni e disposizioni: prima n, poi il tasto, poi r.</td><td>10nCr3 = 120 · 10nPr3 = 720</td></tr>
+      <tr><td>×10ⁿ</td><td></td><td>Notazione scientifica: scrive «E» (esponente di 10).</td><td>2,1E5 = 210 000</td></tr>
+      <tr><td>ANS</td><td></td><td>L'ultimo risultato calcolato.</td><td>ANS×2</td></tr>
+      <tr><td>⌫ · AC</td><td></td><td>Cancella l'ultimo carattere (o un'intera funzione come «sin(») · cancella tutta la riga.</td><td></td></tr>
+    </table></div>
+
+    <h3>Memorie (come sulla Casio)</h3>
+    <ul>
+      <li><b>STO</b> (SHIFT + RCL): salva l'ultimo risultato in una memoria a scelta tra A, B, C, D, X, Y, M. Se hai un'espressione scritta, prima la calcola.</li>
+      <li><b>RCL</b>: mostra le memorie con il loro valore; toccane una per inserirla nell'espressione.</li>
+      <li><b>M+</b> e <b>M−</b> (SHIFT + M+): sommano o sottraggono il risultato alla memoria M, utile per sommare tanti risultati parziali. Quando M non è zero compare la scritta <b>M</b> in alto.</li>
+      <li>Le memorie restano salvate anche chiudendo l'app. «Svuota tutte le memorie» si trova nella finestra di STO.</li>
+      <li>Le memorie si possono usare anche nei campi della sezione <b>Calcoli</b> (es. scrivere <code>A</code> in un dato).</li>
+    </ul>
+    <p class="hx">Esempio: 150 = → STO → A. Poi 2A = 300.</p>
+
+    <h3>Pol e Rec: forze e vettori</h3>
+    <ul>
+      <li><b>Rec(r ; θ)</b> (SHIFT + Pol) scompone un vettore di modulo r e angolo θ nelle componenti x e y.</li>
+      <li><b>Pol(x ; y)</b> fa il contrario: dalle componenti trova il modulo r e l'angolo θ (tra −180° e 180°).</li>
+      <li>I due valori sono scritti sotto il risultato e salvati in <b>X</b> e <b>Y</b> (con Pol: X = r, Y = θ).</li>
+    </ul>
+    <p class="hx">Esempio: forza di 500 N inclinata di 30° → Rec(500;30) → Fx = 433,01 N, Fy = 250 N.<br>Componenti 300 N e 400 N → Pol(300;400) → R = 500 N, θ = 53,13°.</p>
+
+    <h3>Gradi, primi e secondi</h3>
+    <p>Un valore scritto con ° è sempre un angolo in gradi: in DEG resta com'è, in RAD viene convertito in radianti, così <code>sin(30°)</code> dà 0,5 in tutte e due le modalità. Allo stesso modo, in RAD il tasto →°′″ converte il risultato da radianti a gradi.</p>
+    <p class="hx">Esempio: 12°30′15″ = 12,504166… → SHIFT →°′″ → 12°30′15″.</p>
+
+    <h3>Rispetto a una calcolatrice scientifica</h3>
+    <p>Ci sono le funzioni di una Casio fx-991 che servono in meccanica. Non ci sono ancora: risoluzione di equazioni e sistemi, statistica e regressione, numeri complessi, matrici, gradi centesimali (GRA).</p>
+  </div>
+</dialog>
 
 <div id="toast" class="toast" hidden></div>
 

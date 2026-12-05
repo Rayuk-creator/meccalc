@@ -22,6 +22,39 @@ eq('unario', ev('2*-3'), -6); eq('e costante', ev('2e'), 2 * Math.E); eq('pi d^2
 err('div0', () => ev('1/0')); err('vuota', () => ev('')); err('sqrt neg', () => ev('√(-4)')); err('tan90', () => ev('tan(90)'));
 err('nome', () => ev('foo(2)')); err('parentesi', () => ev('2)')); err('asin2', () => ev('asin(2)'));
 
+// --- calcolatrice: funzioni da calcolatrice scientifica (dicembre 2026) ---
+eq('x³', ev('2^3'), 8); eq('ˣ√', ev('3ˣ√8'), 2); eq('ˣ√ neg dispari', ev('3ˣ√(−27)'), -3); eq('ˣ√ esatta', ev('4ˣ√(16)'), 2);
+eq('ˣ√ 5', ev('5ˣ√(32)'), 2); eq('ˣ√ non intera', ev('2ˣ√(2)'), Math.SQRT2); eq('10ˣ', ev('10^(−3)'), 0.001);
+eq('log base', ev('log(2;8)'), 3); eq('log base 10', ev('log(10;1000)'), 3); eq('log base 3', ev('log(3;81)'), 4); eq('log1', ev('log(1000)'), 3);
+eq('nCr', ev('10nCr3'), 120); eq('nPr', ev('10nPr3'), 720); eq('nCr 0', ev('5nCr0'), 1); eq('nCr impl', ev('2·5nCr2'), 20); eq('nCr grande', ev('50nCr25'), 126410606437752);
+eq('%', ev('200×15%'), 30); eq('% solo', ev('50%'), 0.5); eq('|x|', ev('abs(−7)'), 7); eq('x⁻¹', ev('4^(−1)'), 0.25); eq('x⁻¹ unicode', ev('4⁻¹'), 0.25);
+eq('dms', ev('12°30′'), 12.5); eq('dms2', ev('12°30′15″'), 12 + 30 / 60 + 15 / 3600); eq('primi', ev('30′'), 0.5); eq('secondi', ev('36″'), 0.01);
+eq('dms apici', ev("12°30'"), 12.5); eq('dms neg', ev('−12°30′'), -12.5); eq('dms virgola', ev('10,5°'), 10.5);
+eq('sin(30°) deg', ev('sin(30°)'), 0.5); eq('sin(30°) rad', ev('sin(30°)', { angle: 'rad' }), 0.5, 1e-12); eq('° in rad', ev('180°', { angle: 'rad' }), Math.PI);
+eq('sen', ev('sen(30)'), 0.5); eq('tg', ev('tg(45)'), 1); eq('arcsen', ev('arcsen(1)'), 90);
+const V = { A: 150, B: 2, X: 4 };
+eq('var', ev('2A', { vars: V }), 300); eq('var AB', ev('AB', { vars: V }), 300); eq('var AB(', ev('AB(2)', { vars: V }), 600); eq('var A(', ev('A(1+1)', { vars: V }), 300);
+eq('M vuota = 0', ev('M+1'), 1); eq('var X', ev('X²', { vars: V }), 16);
+err('var vuota', () => ev('C+1', { vars: V })); err('2x3 senza X', () => ev('2x3')); err('max', () => ev('max(2)'));
+let o = {};
+eq('Pol r', ev('Pol(300;400)', { out: o }), 500); eq('Pol θ', o.set.Y, 53.13010235415598); eq('Pol X', o.set.X, 500);
+o = {}; eq('Pol rad', ev('Pol(0;1)', { angle: 'rad', out: o }), 1); eq('Pol θ rad', o.set.Y, Math.PI / 2);
+o = {}; eq('Pol 3° quadrante', ev('Pol(−1;−1)', { out: o }), Math.SQRT2); eq('Pol θ −135', o.set.Y, -135);
+o = {}; eq('Rec x', ev('Rec(500;30)', { out: o }), 433.0127018922193); eq('Rec y', o.set.Y, 250);
+o = {}; eq('Rec 90', ev('Rec(10;90)', { out: o }), 0); eq('Rec 90 y', o.set.Y, 10);
+err('Pol 1 arg', () => ev('Pol(3)')); err('sin 2 arg', () => ev('sin(3;4)')); err('; fuori', () => ev('3;4'));
+err('nCr r>n', () => ev('5nCr7')); err('nCr non intero', () => ev('5,5nCr2')); err('ˣ√ pari neg', () => ev('2ˣ√(−4)')); err('ˣ√ 0', () => ev('0ˣ√8'));
+err('log base 1', () => ev('log(1;5)')); err('nCr senza n', () => ev('nCr3'));
+function seq(name, got, exp) { if (got !== exp) { fail++; console.log('FALLITO', name, 'ottenuto', got, 'atteso', exp); } else ok++; }
+seq('eng k', C.fmtEng(12500), '12,5 × 10³   → k (kilo)'); seq('eng m', C.fmtEng(0.0047), '4,7 × 10⁻³   → m (milli)');
+seq('eng n', C.fmtEng(-3.3e-7), '−330 × 10⁻⁹   → n (nano)'); seq('eng 1', C.fmtEng(1), '1'); seq('eng arrot', C.fmtEng(999999.99999999), '1 × 10⁶   → M (mega)');
+seq('eng 210000', C.fmtEng(210000), '210 × 10³   → k (kilo)');
+seq('frac 3/4', C.fmtFrac(0.75), '3/4'); seq('frac mista', C.fmtFrac(1.75), '7/4   (= 1 e 3/4)'); seq('frac 0,1+0,2', C.fmtFrac(0.1 + 0.2), '3/10');
+seq('frac 1/3', C.fmtFrac(1 / 3), '1/3'); seq('frac neg', C.fmtFrac(-2.5), '−5/2   (= −2 e 1/2)'); seq('frac intero', C.fmtFrac(4), '4');
+seq('frac √2', C.fmtFrac(Math.SQRT2), null); seq('frac π', C.fmtFrac(Math.PI), null);
+seq('dms 12,5', C.fmtDMS(12.5), '12°30′0″'); seq('dms 12°30′15″', C.fmtDMS(ev('12°30′15″')), '12°30′15″'); seq('dms neg', C.fmtDMS(-0.5), '−0°30′0″');
+seq('dms riporto', C.fmtDMS(29.99999999), '30°0′0″'); seq('dms dec', C.fmtDMS(36.8698976458), '36°52′11,63″');
+
 // --- formattazione ---
 const f = C.fmt;
 if (f(12345.678) !== '12 346') { fail++; console.log('fmt1', f(12345.678)); } else ok++;

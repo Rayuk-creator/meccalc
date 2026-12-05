@@ -37,15 +37,33 @@
   }
 
   /* ======================= CALCOLATRICE (parser) ======================= */
-  const FUNCS = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sqrt', 'cbrt', 'ln', 'log', 'exp', 'abs'];
+  const FUNCS = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sqrt', 'cbrt', 'ln', 'log', 'exp', 'abs', 'pol', 'rec'];
+  const TWO_ARGS = { log: 'log(base ; numero)', pol: 'Pol(x ; y)', rec: 'Rec(r ; θ)' };
+  const ONLY_TWO = { pol: true, rec: true };
+  // nomi italiani usati a scuola (sen, tg, arcsen…)
+  const ALIAS = { sen: 'sin', tg: 'tan', arcsen: 'asin', arcsin: 'asin', arccos: 'acos', arctan: 'atan', arctg: 'atan', radq: 'sqrt' };
   const CONSTS = { pi: Math.PI, e: Math.E };
+  const VARS = ['A', 'B', 'C', 'D', 'X', 'Y', 'M'];
+  const INFIX = { ncr: true, npr: true };
 
   class CalcError extends Error {}
 
+  const NUM_RE = '(\\d+(?:[.,]\\d+)?)';
+  // 12°30′15″  ·  30′  ·  15″  →  valore in gradi decimali, seguito dal segno «°»
+  const DMS_RE = new RegExp(NUM_RE + '°(?:\\s*' + NUM_RE + '′)?(?:\\s*' + NUM_RE + '″)?|' + NUM_RE + '′(?:\\s*' + NUM_RE + '″)?|' + NUM_RE + '″', 'g');
+  function dmsToDeg(src) {
+    const n = x => x === undefined ? 0 : parseFloat(x.replace(',', '.'));
+    return src.replace(DMS_RE, (all, d, m, s, m2, s2, s3) => {
+      const v = d !== undefined ? n(d) + n(m) / 60 + n(s) / 3600 : (m2 !== undefined ? n(m2) / 60 + n(s2) / 3600 : n(s3) / 3600);
+      return ' (' + String(v) + ')° ';
+    });
+  }
+
   function tokenize(src) {
-    const s = String(src)
-      .replace(/×|·/g, '*').replace(/÷|:/g, '/').replace(/−/g, '-')
-      .replace(/π/g, ' pi ').replace(/²/g, '^2').replace(/³/g, '^3');
+    let s = String(src).replace(/[’']/g, '′').replace(/[”"]/g, '″');
+    s = dmsToDeg(s);
+    s = s.replace(/×|·/g, '*').replace(/÷|:/g, '/').replace(/−/g, '-')
+      .replace(/π/g, ' pi ').replace(/⁻¹/g, '^(-1)').replace(/²/g, '^2').replace(/³/g, '^3');
     const t = [];
     let i = 0;
     while (i < s.length) {
@@ -64,24 +82,68 @@
         t.push({ t: 'num', v: num });
         i = j; continue;
       }
+      if (c === 'ˣ' && s[i + 1] === '√') { t.push({ t: 'xroot' }); i += 2; continue; }
       if (/[a-zA-Z]/.test(c)) {
         let j = i;
         while (j < s.length && /[a-zA-Z]/.test(s[j])) j++;
-        const id = s.slice(i, j).toLowerCase();
-        t.push({ t: 'id', v: id });
+        const raw = s.slice(i, j);
+        let id = raw.toLowerCase();
+        if (ALIAS[id]) id = ALIAS[id];
+        const known = id === 'ans' || FUNCS.indexOf(id) >= 0 || CONSTS[id] !== undefined || INFIX[id];
+        if (known) t.push({ t: 'id', v: id });
+        else if ((raw.length === 1 || raw === raw.toUpperCase() || !/^\s*\(/.test(s.slice(j))) && raw.split('').every(ch => VARS.indexOf(ch.toUpperCase()) >= 0 || ch === 'e')) {
+          // lettere scritte di seguito: AB = A·B (come sulla calcolatrice)
+          raw.split('').forEach(ch => t.push(ch === 'e' ? { t: 'id', v: 'e' } : { t: 'var', v: ch.toUpperCase() }));
+        } else t.push({ t: 'id', v: id });
         i = j; continue;
       }
       if (c === '√') { t.push({ t: 'root' }); i++; continue; }
-      if ('+-*/^()!'.indexOf(c) >= 0) { t.push({ t: c }); i++; continue; }
+      if ('+-*/^()!%°;'.indexOf(c) >= 0) { t.push({ t: c }); i++; continue; }
       throw new CalcError('Carattere non valido: «' + c + '»');
     }
     return t;
   }
 
+  // radice n-esima: radice dispari di un negativo ammessa (ˣ√ come sulla calcolatrice)
+  function nthRoot(n, x) {
+    if (n === 0) throw new CalcError('Radice di indice 0 non definita');
+    let r;
+    if (x < 0) {
+      if (!(Number.isInteger(n) && Math.abs(n) % 2 === 1)) throw new CalcError('Radice di indice pari di un numero negativo');
+      r = -Math.pow(-x, 1 / n);
+    } else r = n === 3 ? Math.cbrt(x) : Math.pow(x, 1 / n);
+    if (Number.isInteger(n) && n > 0) { // radici esatte (∜16 = 2, non 1,9999…)
+      const k = Math.round(r);
+      if (k !== 0 && Math.pow(k, n) === x) return k;
+    }
+    return r;
+  }
+  function checkInt(x, name) {
+    if (!Number.isInteger(x) || x < 0) throw new CalcError(name + ': servono numeri interi ≥ 0');
+  }
+  function nCr(n, k) {
+    checkInt(n, 'nCr'); checkInt(k, 'nCr');
+    if (k > n) throw new CalcError('nCr: deve essere r ≤ n');
+    k = Math.min(k, n - k);
+    let r = 1;
+    for (let i = 1; i <= k; i++) { r = r * (n - k + i) / i; if (!isFinite(r)) throw new CalcError('Risultato troppo grande'); }
+    return r < 9e15 ? Math.round(r) : r;
+  }
+  function nPr(n, k) {
+    checkInt(n, 'nPr'); checkInt(k, 'nPr');
+    if (k > n) throw new CalcError('nPr: deve essere r ≤ n');
+    let r = 1;
+    for (let i = 0; i < k; i++) { r *= n - i; if (!isFinite(r)) throw new CalcError('Risultato troppo grande'); }
+    return r;
+  }
+
+  /* opts: angle 'deg'|'rad' · ans · vars {A: …} · out (oggetto che riceve Pol/Rec: out.set = {X, Y}) */
   function evaluate(src, opts) {
     opts = opts || {};
     const deg = opts.angle !== 'rad';
     const ans = typeof opts.ans === 'number' ? opts.ans : 0;
+    const vars = opts.vars || {};
+    const out = opts.out || {};
     const tk = tokenize(src);
     if (!tk.length) throw new CalcError('Espressione vuota');
     let p = 0;
@@ -101,7 +163,20 @@
       return Math[name](toRad(x));
     }
 
-    function applyFunc(name, x) {
+    function logBase(b, x) {
+      if (b <= 0 || b === 1) throw new CalcError('log: la base deve essere > 0 e ≠ 1');
+      if (x <= 0) throw new CalcError('log: argomento ≤ 0');
+      if (b === 10) return Math.log10(x);
+      if (b === 2) return Math.log2(x);
+      const r = Math.log(x) / Math.log(b);
+      const k = Math.round(r);
+      return Math.abs(r - k) < 1e-12 && Math.pow(b, k) === x ? k : r;
+    }
+
+    function applyFunc(name, a) {
+      const x = a[0];
+      if (a.length > 1 && !TWO_ARGS[name]) throw new CalcError(name + ': vuole un solo valore');
+      if (ONLY_TWO[name] && a.length !== 2) throw new CalcError('Scrivi ' + TWO_ARGS[name] + ' (separati da «;»)');
       switch (name) {
         case 'sin': case 'cos': case 'tan': return trig(name, x);
         case 'asin': case 'acos':
@@ -111,15 +186,28 @@
         case 'sqrt': if (x < 0) throw new CalcError('Radice di un numero negativo'); return Math.sqrt(x);
         case 'cbrt': return Math.cbrt(x);
         case 'ln': if (x <= 0) throw new CalcError('ln: argomento ≤ 0'); return Math.log(x);
-        case 'log': if (x <= 0) throw new CalcError('log: argomento ≤ 0'); return Math.log10(x);
+        case 'log': return a.length === 2 ? logBase(a[0], a[1]) : logBase(10, x);
         case 'exp': return Math.exp(x);
         case 'abs': return Math.abs(x);
+        case 'pol': {
+          // da coordinate cartesiane a polari: r e θ (θ tra −180° e 180°)
+          const r = Math.hypot(a[0], a[1]);
+          const th = r === 0 ? 0 : fromRad(Math.atan2(a[1], a[0]));
+          out.set = { X: r, Y: th }; out.kind = 'pol';
+          return r;
+        }
+        case 'rec': {
+          const r = a[0], th = a[1];
+          const xx = r * trig('cos', th), yy = r * trig('sin', th);
+          out.set = { X: xx, Y: yy }; out.kind = 'rec';
+          return xx;
+        }
       }
       throw new CalcError('Funzione sconosciuta: ' + name);
     }
 
     function startsPrimary(tok) {
-      return tok && (tok.t === 'num' || tok.t === 'id' || tok.t === '(' || tok.t === 'root');
+      return tok && (tok.t === 'num' || tok.t === 'id' || tok.t === 'var' || tok.t === '(' || tok.t === 'root') && !(tok.t === 'id' && INFIX[tok.v]);
     }
 
     function parseExpr() {
@@ -140,7 +228,7 @@
           const r = parseUnary();
           if (tok.t === '/') { if (r === 0) throw new CalcError('Divisione per zero'); v = v / r; } else v = v * r;
         } else if (startsPrimary(tok)) {
-          v = v * parsePower(); // moltiplicazione implicita: 2π, 3(4+1)
+          v = v * parsePower(); // moltiplicazione implicita: 2π, 3(4+1), 2A
         } else break;
       }
       return v;
@@ -152,32 +240,51 @@
       return parsePower();
     }
     function parsePower() {
-      const base = parsePostfix();
-      if (peek() && peek().t === '^') {
-        next();
-        const ex = parseUnary(); // associativa a destra: 2^3^2 = 2^9
-        const r = Math.pow(base, ex);
-        if (isNaN(r)) throw new CalcError('Potenza non definita');
-        return r;
+      let base = parsePostfix();
+      for (;;) {
+        const tok = peek();
+        if (tok && tok.t === '^') {
+          next();
+          const ex = parseUnary(); // associativa a destra: 2^3^2 = 2^9
+          const r = Math.pow(base, ex);
+          if (isNaN(r)) throw new CalcError('Potenza non definita');
+          return r;
+        }
+        if (tok && tok.t === 'xroot') { next(); return nthRoot(base, parseUnary()); }
+        if (tok && tok.t === 'id' && INFIX[tok.v]) {
+          next();
+          const k = parsePostfix();
+          base = tok.v === 'ncr' ? nCr(base, k) : nPr(base, k);
+          continue;
+        }
+        return base;
       }
-      return base;
     }
     function parsePostfix() {
       let v = parsePrimary();
-      while (peek() && peek().t === '!') {
-        next();
-        if (v < 0 || Math.floor(v) !== v) throw new CalcError('Fattoriale solo di interi ≥ 0');
-        if (v > 170) throw new CalcError('Fattoriale troppo grande');
-        let f = 1; for (let k = 2; k <= v; k++) f *= k; v = f;
+      for (;;) {
+        const tok = peek();
+        if (tok && tok.t === '!') {
+          next();
+          if (v < 0 || Math.floor(v) !== v) throw new CalcError('Fattoriale solo di interi ≥ 0');
+          if (v > 170) throw new CalcError('Fattoriale troppo grande');
+          let f = 1; for (let k = 2; k <= v; k++) f *= k; v = f;
+        } else if (tok && tok.t === '%') { next(); v = v / 100; }
+        else if (tok && tok.t === '°') { next(); v = deg ? v : v * Math.PI / 180; } // angolo in gradi
+        else return v;
       }
-      return v;
     }
-    function parseParen() {
+    function closeParen() {
       // la parentesi di chiusura finale può mancare (come sulle calcolatrici)
-      const v = parseExpr();
       if (peek() && peek().t === ')') next();
-      else if (peek()) throw new CalcError('Manca una parentesi «)»');
-      return v;
+      else if (peek()) throw new CalcError(peek().t === ';' ? '«;» si usa solo dentro log( ), Pol( ) e Rec( )' : 'Manca una parentesi «)»');
+    }
+    function parseParen() { const v = parseExpr(); closeParen(); return v; }
+    function parseArgs() {
+      const a = [parseExpr()];
+      while (peek() && peek().t === ';') { next(); a.push(parseExpr()); }
+      closeParen();
+      return a;
     }
     function parsePrimary() {
       const tok = next();
@@ -189,24 +296,89 @@
         if (x < 0) throw new CalcError('Radice di un numero negativo');
         return Math.sqrt(x);
       }
+      if (tok.t === 'var') {
+        if (typeof vars[tok.v] !== 'number') {
+          if (tok.v === 'M') return 0;
+          throw new CalcError('La memoria ' + tok.v + ' è vuota (si riempie con STO)' + (tok.v === 'X' ? '. Per moltiplicare usa ×' : ''));
+        }
+        return vars[tok.v];
+      }
       if (tok.t === 'id') {
         if (tok.v === 'ans') return ans;
         if (Object.prototype.hasOwnProperty.call(CONSTS, tok.v)) return CONSTS[tok.v];
         if (FUNCS.indexOf(tok.v) >= 0) {
-          let x;
-          if (peek() && peek().t === '(') { next(); x = parseParen(); }
-          else x = parsePostfix(); // sin 30
-          return applyFunc(tok.v, x);
+          let a;
+          if (peek() && peek().t === '(') { next(); a = parseArgs(); }
+          else a = [parsePostfix()]; // sin 30
+          return applyFunc(tok.v, a);
         }
+        if (INFIX[tok.v]) throw new CalcError((tok.v === 'ncr' ? 'nCr' : 'nPr') + ': scrivi prima n, poi nCr, poi r (es. 5nCr2)');
         throw new CalcError('Nome sconosciuto: «' + tok.v + '»');
       }
-      throw new CalcError('Simbolo inatteso: «' + tok.t + '»');
+      throw new CalcError('Simbolo inatteso: «' + (tok.t === 'xroot' ? 'ˣ√' : tok.t) + '»');
     }
 
     const v = parseExpr();
-    if (p < tk.length) throw new CalcError('Simbolo inatteso: «' + (tk[p].t === 'num' ? tk[p].v : tk[p].t) + '»');
+    if (p < tk.length && tk[p].t === ';') throw new CalcError('«;» si usa solo dentro log( ), Pol( ) e Rec( )');
+    if (p < tk.length) throw new CalcError('Simbolo inatteso: «' + (tk[p].t === 'num' ? tk[p].v : tk[p].t === 'var' || tk[p].t === 'id' ? tk[p].v : tk[p].t) + '»');
     if (!isFinite(v)) throw new CalcError('Risultato troppo grande');
     return v;
+  }
+
+  /* ======================= FORMATI DEL RISULTATO ======================= */
+  const supNum = n => String(n).split('').map(c => SUP[c]).join('');
+  const PREFIX = { '-12': 'p (pico)', '-9': 'n (nano)', '-6': 'µ (micro)', '-3': 'm (milli)', '3': 'k (kilo)', '6': 'M (mega)', '9': 'G (giga)', '12': 'T (tera)' };
+  // notazione ingegneristica: esponente multiplo di 3 (corrisponde ai prefissi k, M, m, µ…)
+  function fmtEng(x, sig) {
+    sig = sig || 10;
+    if (typeof x !== 'number' || !isFinite(x)) return fmt(x);
+    if (x === 0) return '0';
+    let e = Math.floor(Math.log10(Math.abs(x)) / 3) * 3;
+    let m = Number((x / Math.pow(10, e)).toPrecision(sig));
+    if (Math.abs(m) >= 1000) { e += 3; m = Number((x / Math.pow(10, e)).toPrecision(sig)); }
+    if (Math.abs(m) < 1) { e -= 3; m = Number((x / Math.pow(10, e)).toPrecision(sig)); }
+    let ms = Math.abs(m).toString();
+    if (ms.indexOf('e') >= 0) ms = Math.abs(m).toFixed(9).replace(/0+$/, '').replace(/\.$/, '');
+    ms = (m < 0 ? '−' : '') + ms.replace('.', ',');
+    if (e === 0) return ms;
+    return ms + ' × 10' + supNum(e) + (PREFIX[String(e)] ? '   → ' + PREFIX[String(e)] : '');
+  }
+  // frazione p/q con denominatore fino a 100 000 (frazioni continue); null se non esiste
+  function toFraction(x, maxDen) {
+    maxDen = maxDen || 100000;
+    if (typeof x !== 'number' || !isFinite(x) || Math.abs(x) >= 1e10) return null;
+    const sgn = x < 0 ? -1 : 1, ax = Math.abs(x);
+    let h0 = 0, h1 = 1, k0 = 1, k1 = 0, b = ax;
+    for (let i = 0; i < 40; i++) {
+      const a = Math.floor(b);
+      const h2 = a * h1 + h0, k2 = a * k1 + k0;
+      if (k2 > maxDen) return null;
+      h0 = h1; h1 = h2; k0 = k1; k1 = k2;
+      if (Math.abs(ax - h1 / k1) <= 1e-12 * Math.max(1, ax)) return [sgn * h1, k1];
+      const f = b - a;
+      if (f < 1e-15) return null;
+      b = 1 / f;
+    }
+    return null;
+  }
+  function fmtFrac(x) {
+    const f = toFraction(x);
+    if (!f) return null;
+    const [p, q] = f;
+    if (q === 1) return (p < 0 ? '−' : '') + Math.abs(p);
+    const s = (p < 0 ? '−' : '') + Math.abs(p) + '/' + q;
+    if (Math.abs(p) > q) {
+      const w = Math.floor(Math.abs(p) / q), r = Math.abs(p) % q;
+      return s + '   (= ' + (p < 0 ? '−' : '') + w + ' e ' + r + '/' + q + ')';
+    }
+    return s;
+  }
+  // gradi decimali → gradi, primi, secondi (secondi arrotondati al centesimo)
+  function fmtDMS(x) {
+    if (typeof x !== 'number' || !isFinite(x)) return fmt(x);
+    const cs = Math.round(Math.abs(x) * 360000); // centesimi di secondo
+    const d = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), s = (cs % 6000) / 100;
+    return (x < 0 ? '−' : '') + d + '°' + m + '′' + String(s).replace('.', ',') + '″';
   }
 
   /* ======================= UNITÀ DI MISURA ======================= */
@@ -881,7 +1053,7 @@
   function addTopics(list) { list.forEach(t => TOPICS.push(t)); }
   function addCalcs(list) { list.forEach(c => CALCS.push(c)); }
 
-  const Core = { fmt, fq, evaluate, CalcError, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
+  const Core = { fmt, fq, evaluate, CalcError, fmtEng, toFraction, fmtFrac, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);

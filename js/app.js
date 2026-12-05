@@ -36,24 +36,31 @@
 
   /* ======================= CALCOLATRICE ======================= */
   const expr = $('#expr');
+  state.vars = store.get('vars', {});
+  state.shift = false;
+  state.view = null; // formato alternativo del risultato: 'frac' | 'eng' | 'dms'
+  // [etichetta, azione, etichetta con SHIFT, azione con SHIFT]
   const KEYS = [
-    ['DEG', 'mode'], ['ANS', 'ins:ans'], ['(', 'ins:('], [')', 'ins:)'], ['⌫', 'back'], ['AC', 'clear'],
-    ['sin', 'ins:sin('], ['cos', 'ins:cos('], ['tan', 'ins:tan('], ['√', 'ins:√('], ['x²', 'ins:^2'], ['xʸ', 'ins:^'],
-    ['sin⁻¹', 'ins:asin('], ['cos⁻¹', 'ins:acos('], ['tan⁻¹', 'ins:atan('], ['∛', 'ins:cbrt('], ['ln', 'ins:ln('], ['log', 'ins:log('],
-    ['7', 'ins:7'], ['8', 'ins:8'], ['9', 'ins:9'], ['÷', 'ins:÷'], ['π', 'ins:π'], ['n!', 'ins:!'],
-    ['4', 'ins:4'], ['5', 'ins:5'], ['6', 'ins:6'], ['×', 'ins:×'], ['e', 'ins:e'], ['|x|', 'ins:abs('],
-    ['1', 'ins:1'], ['2', 'ins:2'], ['3', 'ins:3'], ['−', 'ins:−'], ['x⁻¹', 'ins:^(−1)'], ['eˣ', 'ins:exp('],
-    ['0', 'ins:0'], [',', 'ins:,'], ['×10ⁿ', 'ins:E'], ['+', 'ins:+'], ['=', 'eq'],
+    ['SHIFT', 'shift'], ['DEG', 'mode'], ['(', 'ins:('], [')', 'ins:)'], ['⌫', 'back'], ['AC', 'clear'],
+    ['sin', 'ins:sin(', 'sin⁻¹', 'ins:asin('], ['cos', 'ins:cos(', 'cos⁻¹', 'ins:acos('], ['tan', 'ins:tan(', 'tan⁻¹', 'ins:atan('], ['x²', 'ins:^2', 'x³', 'ins:^3'], ['xʸ', 'ins:^', 'ˣ√y', 'ins:ˣ√('], ['√', 'ins:√(', '∛', 'ins:cbrt('],
+    ['log', 'ins:log(', '10ˣ', 'ins:10^('], ['ln', 'ins:ln(', 'eˣ', 'ins:exp('], ['x⁻¹', 'ins:^(−1)', 'n!', 'ins:!'], ['°′″', 'dms', '→°′″', 'fmt:dms'], ['S⇔D', 'fmt:frac', 'ENG', 'fmt:eng'], ['%', 'ins:%', '|x|', 'ins:abs('],
+    ['7', 'ins:7'], ['8', 'ins:8'], ['9', 'ins:9'], ['÷', 'ins:÷'], ['π', 'ins:π', 'e', 'ins:e'], ['nCr', 'ins:nCr', 'nPr', 'ins:nPr'],
+    ['4', 'ins:4'], ['5', 'ins:5'], ['6', 'ins:6'], ['×', 'ins:×'], ['ANS', 'ins:ans'], ['RCL', 'var:rcl', 'STO', 'var:sto'],
+    ['1', 'ins:1'], ['2', 'ins:2'], ['3', 'ins:3'], ['−', 'ins:−'], ['M+', 'mem:1', 'M−', 'mem:-1'], ['Pol', 'ins:Pol(', 'Rec', 'ins:Rec('],
+    ['0', 'ins:0'], [',', 'ins:,', ';', 'ins:;'], ['×10ⁿ', 'ins:E'], ['+', 'ins:+'], ['=', 'eq'],
   ];
   const keys = $('#keys');
-  KEYS.forEach(([lab, act]) => {
-    const b = el('button', 'key', lab);
+  KEYS.forEach(([lab, act, slab, sact]) => {
+    const b = el('button', 'key');
     b.type = 'button';
     b.dataset.act = act;
+    if (sact) { b.dataset.sact = sact; b.appendChild(el('small', 'sh', slab)); b.classList.add('has-sh'); }
+    b.appendChild(el('span', 'kl', lab));
     if (/^ins:[0-9,]$/.test(act)) b.classList.add('num');
     else if (/^ins:[÷×−+]$/.test(act)) b.classList.add('op');
     else if (act === 'eq') b.classList.add('eq');
     else if (act === 'clear' || act === 'back') b.classList.add('del');
+    else if (act === 'shift') { b.classList.add('shiftkey'); b.id = 'shiftKey'; }
     else b.classList.add('fn');
     if (act === 'mode') b.id = 'modeKey';
     keys.appendChild(b);
@@ -61,15 +68,34 @@
   keys.addEventListener('click', e => {
     const b = e.target.closest('.key');
     if (!b) return;
-    const act = b.dataset.act;
+    let act = b.dataset.act;
+    if (act === 'shift') { setShift(!state.shift); return; }
+    if (state.shift && b.dataset.sact) act = b.dataset.sact;
+    setShift(false);
     if (act.startsWith('ins:')) insert(act.slice(4));
     else if (act === 'back') backspace();
-    else if (act === 'clear') { expr.value = ''; afterEdit(); }
+    else if (act === 'clear') { expr.value = ''; expr.dataset.done = ''; closeVarBar(); afterEdit(); }
     else if (act === 'eq') commit();
-    else if (act === 'mode') { state.angle = state.angle === 'deg' ? 'rad' : 'deg'; store.set('angle', state.angle); updateMode(); afterEdit(); }
+    else if (act === 'mode') { const v0 = state.view; state.angle = state.angle === 'deg' ? 'rad' : 'deg'; store.set('angle', state.angle); updateMode(); afterEdit(); if (v0) showView2(v0); }
+    else if (act === 'dms') insert(dmsMark());
+    else if (act.startsWith('fmt:')) showView2(act.slice(4), true);
+    else if (act.startsWith('var:')) openVarBar(act.slice(4));
+    else if (act.startsWith('mem:')) memAdd(Number(act.slice(4)));
   });
   // evita che il tocco sui tasti tolga il cursore dal campo
   keys.addEventListener('mousedown', e => { if (e.target.closest('.key')) e.preventDefault(); });
+
+  function setShift(on) {
+    state.shift = on;
+    keys.classList.toggle('shifted', on);
+    $('#shiftBadge').hidden = !on;
+  }
+  // il tasto °′″ mette °, poi ′, poi ″ (come sulla calcolatrice)
+  function dmsMark() {
+    const s = typeof expr.selectionStart === 'number' && expr.dataset.done !== '1' ? expr.selectionStart : expr.value.length;
+    const tail = expr.dataset.done === '1' ? '' : expr.value.slice(0, s).match(/[0-9.,°′″]*$/)[0];
+    return tail.indexOf('′') >= 0 ? '″' : tail.indexOf('°') >= 0 ? '′' : '°';
+  }
 
   function toExprString(v) {
     // risultato riscritto in forma riutilizzabile: virgola decimale, E per l'esponente
@@ -80,7 +106,7 @@
     if (typeof s !== 'number') { s = en = expr.value.length; }
     // dopo un risultato, un operatore continua dal risultato (ANS)
     if (expr.dataset.done === '1') {
-      if (/^[÷×−+^!]/.test(t)) { expr.value = 'ans'; s = en = 3; }
+      if (/^([÷×−+^!%°′″]|nCr|nPr|ˣ√)/.test(t)) { expr.value = 'ans'; s = en = 3; }
       else { expr.value = ''; s = en = 0; }
       expr.dataset.done = '';
     }
@@ -97,38 +123,117 @@
     else if (s > 0) {
       // cancella un nome di funzione intero (es. «sin(»)
       const before = expr.value.slice(0, s);
-      const m = before.match(/(asin|acos|atan|sin|cos|tan|cbrt|ln|log|exp|abs|ans)\($|ans$/);
+      const m = before.match(/(asin|acos|atan|sin|cos|tan|cbrt|ln|log|exp|abs|Pol|Rec)\($|ans$|nCr$|nPr$|ˣ√\($/);
       const n = m ? m[0].length : 1;
       expr.value = before.slice(0, -n) + expr.value.slice(s);
       expr.setSelectionRange(s - n, s - n);
     }
     afterEdit();
   }
+  const evOpts = out => ({ angle: state.angle, ans: state.ans, vars: state.vars, out: out });
   function afterEdit() {
     const p = $('#preview');
     p.classList.remove('err');
+    state.view = null;
+    if (expr.dataset.done === '1') return;
     if (!expr.value.trim()) { p.textContent = ''; return; }
-    try { p.textContent = '= ' + C.fmt(C.evaluate(expr.value, { angle: state.angle, ans: state.ans }), 12); }
+    try { p.textContent = '= ' + C.fmt(C.evaluate(expr.value, evOpts({})), 12); }
     catch (e) { p.textContent = ''; }
   }
+  // calcola l'espressione scritta; restituisce true se riuscito
   function commit() {
     const src = expr.value.trim();
-    if (!src) return;
+    if (!src || expr.dataset.done === '1') return !!src;
     const p = $('#preview');
     try {
-      const v = C.evaluate(src, { angle: state.angle, ans: state.ans });
+      const out = {};
+      const v = C.evaluate(src, evOpts(out));
       state.ans = v; store.set('ans', v);
-      state.history.push({ e: src, v: v });
+      let info = '';
+      if (out.set) {
+        Object.assign(state.vars, out.set); store.set('vars', state.vars);
+        const u = state.angle === 'deg' ? '°' : ' rad';
+        info = out.kind === 'pol'
+          ? 'r = ' + C.fmt(out.set.X, 10) + ' ;  θ = ' + C.fmt(out.set.Y, 10) + u + '   (in X e Y)'
+          : 'x = ' + C.fmt(out.set.X, 10) + ' ;  y = ' + C.fmt(out.set.Y, 10) + '   (in X e Y)';
+      }
+      state.history.push({ e: src, v: v, i: info || undefined });
       if (state.history.length > 50) state.history.shift();
       store.set('history', state.history);
       renderHistory();
       expr.value = toExprString(v);
       expr.dataset.done = '1';
-      p.textContent = ''; p.classList.remove('err');
+      state.view = null;
+      p.textContent = info; p.classList.remove('err');
+      updateMem();
+      return true;
     } catch (e) {
       p.textContent = e.message; p.classList.add('err');
+      return false;
     }
   }
+  // S⇔D, ENG, →°′″: mostrano il risultato in un altro formato (il valore non cambia)
+  function showView2(kind, toggle) {
+    if (expr.value.trim() && expr.dataset.done !== '1' && !commit()) return;
+    if (!expr.value.trim() && !state.history.length) return;
+    const p = $('#preview');
+    p.classList.remove('err');
+    if (toggle && state.view === kind) { state.view = null; p.textContent = ''; return; }
+    state.view = kind;
+    const v = state.ans;
+    if (kind === 'frac') {
+      const f = C.fmtFrac(v);
+      p.textContent = f === null ? 'Non si può scrivere come frazione (denominatore oltre 100 000)' : '= ' + f;
+    } else if (kind === 'eng') p.textContent = '= ' + C.fmtEng(v, 10);
+    else if (kind === 'dms') {
+      p.textContent = state.angle === 'rad' ? '= ' + C.fmtDMS(v * 180 / Math.PI) + '   (radianti convertiti in gradi)' : '= ' + C.fmtDMS(v);
+    }
+  }
+
+  /* --- memorie: STO / RCL, M+ / M− --- */
+  const varBar = $('#varbar');
+  function openVarBar(mode) {
+    if (mode === 'sto' && expr.value.trim() && expr.dataset.done !== '1' && !commit()) return;
+    varBar.innerHTML = '';
+    varBar.dataset.mode = mode;
+    const head = el('div', 'vb-head');
+    head.appendChild(el('span', '', mode === 'sto' ? 'STO – dove salvo ' + C.fmt(state.ans, 10) + '?' : 'RCL – tocca una memoria per inserirla'));
+    const x = el('button', 'vb-close', '✕'); x.type = 'button'; x.addEventListener('click', closeVarBar);
+    head.appendChild(x);
+    varBar.appendChild(head);
+    const row = el('div', 'vb-row');
+    C.VARS.forEach(n => {
+      const has = typeof state.vars[n] === 'number';
+      const b = el('button', 'vb-var' + (has ? '' : ' empty'));
+      b.type = 'button';
+      b.appendChild(el('b', '', n));
+      b.appendChild(el('small', '', has ? C.fmt(state.vars[n], 6) : (n === 'M' ? '0' : 'vuota')));
+      b.addEventListener('click', () => {
+        if (mode === 'sto') { state.vars[n] = state.ans; store.set('vars', state.vars); toast(C.fmt(state.ans, 10) + ' salvato in ' + n); updateMem(); }
+        else insert(n);
+        closeVarBar();
+      });
+      row.appendChild(b);
+    });
+    varBar.appendChild(row);
+    if (mode === 'sto') {
+      const clr = el('button', 'vb-clear', 'Svuota tutte le memorie'); clr.type = 'button';
+      clr.addEventListener('click', () => { state.vars = {}; store.set('vars', state.vars); updateMem(); closeVarBar(); toast('Memorie svuotate'); });
+      varBar.appendChild(clr);
+    }
+    varBar.hidden = false;
+  }
+  function closeVarBar() { varBar.hidden = true; }
+  function memAdd(sign) {
+    if (expr.value.trim() && expr.dataset.done !== '1' && !commit()) return;
+    const m = (state.vars.M || 0) + sign * state.ans;
+    state.vars.M = Math.abs(m) < 1e-12 * Math.max(1, Math.abs(state.ans)) ? 0 : m;
+    store.set('vars', state.vars);
+    updateMem();
+    toast('M = ' + C.fmt(state.vars.M, 10));
+  }
+  function updateMem() { $('#memBadge').hidden = !state.vars.M; }
+
   expr.addEventListener('input', () => { expr.dataset.done = ''; afterEdit(); });
   expr.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
 
@@ -139,6 +244,7 @@
       const li = el('li');
       const a = el('button', 'h-expr', item.e); a.type = 'button';
       const b = el('button', 'h-val', '= ' + C.fmt(item.v, 12)); b.type = 'button';
+      if (item.i) b.title = item.i;
       a.addEventListener('click', () => { expr.value = item.e; expr.dataset.done = ''; afterEdit(); });
       b.addEventListener('click', () => { insert('ans'); state.ans = item.v; store.set('ans', item.v); afterEdit(); toast('Valore messo in ANS'); });
       li.append(a, b);
@@ -149,8 +255,15 @@
   function updateMode() {
     const t = state.angle === 'deg' ? 'DEG' : 'RAD';
     $('#angleBadge').textContent = t;
-    $('#modeKey').textContent = t === 'DEG' ? 'DEG → RAD' : 'RAD → DEG';
+    $('#modeKey').querySelector('.kl').textContent = t === 'DEG' ? 'DEG → RAD' : 'RAD → DEG';
   }
+  updateMem();
+
+  /* --- guida --- */
+  const help = $('#help');
+  $('#helpBtn').addEventListener('click', () => { if (help.showModal) help.showModal(); else help.setAttribute('open', ''); });
+  $('#helpClose').addEventListener('click', () => { if (help.close) help.close(); else help.removeAttribute('open'); });
+  help.addEventListener('click', e => { if (e.target === help && help.close) help.close(); });
 
   /* ======================= CALCOLI DI MECCANICA ======================= */
   const topicsBox = $('#topics'), listBox = $('#calcList'), panel = $('#calcPanel');
@@ -223,7 +336,7 @@
   function parseField(str) {
     const t = String(str || '').trim();
     if (!t) return null;
-    return C.evaluate(t, { angle: state.angle, ans: state.ans });
+    return C.evaluate(t, { angle: state.angle, ans: state.ans, vars: state.vars });
   }
 
   function renderCalc() {

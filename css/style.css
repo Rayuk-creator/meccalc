@@ -179,3 +179,54 @@ svg.beam .dM { fill: rgba(242, 162, 58, .3); stroke: var(--accent); stroke-width
 .tbl td:first-child, .tbl th:first-child { text-align: left; }
 .tbl tr.hl td { color: var(--accent); font-weight: 700; }
 .tbl { width: auto; min-width: 60%; }
+
+/* ---------- calcolatrice: SHIFT, memorie, guida ---------- */
+.status { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.shiftb { background: var(--accent); color: #1a1205; border-color: var(--accent); }
+.helpbtn { margin-left: auto; border: 1px solid var(--line); background: var(--panel2); color: var(--accent2); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: .85rem; }
+.key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px 2px; line-height: 1.1; }
+.key .sh { font-size: .68rem; color: #b98a4a; font-weight: 600; min-height: .8rem; }
+
+.key.shiftkey { background: #3a2c15; color: var(--accent); border-color: #6b4f22; font-weight: 700; font-size: .9rem; }
+.keys.shifted .key .sh { color: #1a1205; background: var(--accent); border-radius: 4px; padding: 0 4px; }
+.keys.shifted .key.has-sh .kl { opacity: .45; }
+.keys.shifted .key.shiftkey { background: var(--accent); color: #1a1205; }
+.varbar { background: var(--panel); border: 1px solid var(--accent2); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.vb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--accent2); font-size: .9rem; }
+.vb-close { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; width: 34px; height: 34px; cursor: pointer; }
+.vb-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.vb-var { border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; min-height: 52px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+.vb-var b { font-size: 1.15rem; color: var(--accent); }
+.vb-var small { font-size: .68rem; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.vb-var.empty b { color: var(--muted); }
+.vb-clear { align-self: flex-start; border: 1px solid var(--line); background: transparent; color: var(--ko); border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: .8rem; }
+.help { width: min(760px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }
+.help::backdrop { background: rgba(0, 0, 0, .6); }
+.help[open] { display: flex; flex-direction: column; }
+.help-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+.help-head h2 { margin: 0; font-size: 1.1rem; }
+.help-body { padding: 4px 16px 18px; overflow-y: auto; font-size: .92rem; line-height: 1.45; }
+.help-body h3 { color: var(--accent); font-size: 1rem; margin: 16px 0 6px; }
+.help-body ul { padding-left: 20px; margin: 0; }
+.help-body li { margin: 3px 0; }
+.help-body code { background: var(--panel2); padding: 0 4px; border-radius: 4px; }
+.htable { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.htable th, .htable td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.htable th { color: var(--accent2); background: var(--panel); position: sticky; top: 0; }
+.htable td:first-child, .htable td:nth-child(2) { white-space: nowrap; font-weight: 600; }
+.hx { background: var(--panel); border-left: 3px solid var(--accent2); padding: 6px 10px; border-radius: 6px; margin: 8px 0 0; }
+@media (max-width: 760px) {
+  .key .sh { font-size: .6rem; }
+  .key.fn { font-size: .85rem; }
+  .vb-row { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 600px) {
+  .htable tr:first-child { display: none; }
+  .htable tr { display: block; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .htable td { display: block; border: 0; padding: 1px 8px; white-space: normal !important; }
+  .htable td:first-child { color: var(--accent); font-size: .95rem; }
+  .htable td:nth-child(2):not(:empty)::before { content: 'con SHIFT: '; font-weight: 400; color: var(--muted); }
+  .htable td:nth-child(2) { color: #b98a4a; }
+  .htable td:nth-child(4):not(:empty)::before { content: 'Esempio: '; color: var(--muted); }
+  .htable td:nth-child(4) { color: var(--accent2); }
+}

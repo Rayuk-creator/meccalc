@@ -7,7 +7,7 @@ App installabile (PWA), funziona anche senza connessione.
 Riferimento: Manuale di Meccanica Hoepli, con valori controllati sulle norme in vigore
 (NTC 2018, EN 1993-1-1, EN 10025-2:2019, UNI EN 10027-1:2016, ISO 898-1, ISO 6506/6507, ISO 281, EN 13906-1).
 
-- **Calcolatrice scientifica**: gradi/radianti, trigonometria, radici, potenze, logaritmi, π, e, n!, ×10ⁿ, ANS, cronologia.
+- **Calcolatrice scientifica** (tasti come una Casio fx-991, con SHIFT per le seconde funzioni): gradi/radianti, trigonometria e inverse, x² x³ xʸ, √ ∛ ˣ√, log in base qualsiasi, 10ˣ, ln, eˣ, %, |x|, n!, nCr, nPr, gradi-primi-secondi, frazioni (S⇔D), notazione ingegneristica (ENG), memorie A–D X Y M con STO/RCL e M+/M−, Pol/Rec per scomporre forze e vettori, ANS, cronologia e guida ai tasti dentro l'app.
 - **Resistenza dei materiali**: trazione/compressione, taglio, flessione (travi con diagrammi), sezioni, tensioni ammissibili, torsione, carico di punta (Eulero e NTC/EC3), sollecitazioni composte, recipienti in pressione.
 - **Tecnologia dei materiali**: prova di trazione, durezze Brinell e Vickers, resilienza Charpy, designazione di acciai e ghise, classi delle viti, proprietà, massa, dilatazione.
 - **Meccanica applicata**: cinematica, dinamica, lavoro ed energia, rendimenti, attrito e piano inclinato, leve, momenti d'inerzia, volano.
