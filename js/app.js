@@ -38,7 +38,7 @@
   const expr = $('#expr');
   state.vars = store.get('vars', {});
   state.shift = false;
-  state.view = null; // formato alternativo del risultato: 'frac' | 'eng' | 'dms'
+  state.view = null; // formato alternativo del risultato: 'frac' | 'mixed' | 'eng' | 'dms'
   // [etichetta, azione, etichetta con SHIFT, azione con SHIFT]
   const KEYS = [
     ['SHIFT', 'shift'], ['DEG', 'mode'], ['(', 'ins:('], [')', 'ins:)'], ['⌫', 'back'], ['AC', 'clear'],
@@ -47,7 +47,7 @@
     ['7', 'ins:7'], ['8', 'ins:8'], ['9', 'ins:9'], ['÷', 'ins:÷'], ['π', 'ins:π', 'e', 'ins:e'], ['nCr', 'ins:nCr', 'nPr', 'ins:nPr'],
     ['4', 'ins:4'], ['5', 'ins:5'], ['6', 'ins:6'], ['×', 'ins:×'], ['ANS', 'ins:ans'], ['RCL', 'var:rcl', 'STO', 'var:sto'],
     ['1', 'ins:1'], ['2', 'ins:2'], ['3', 'ins:3'], ['−', 'ins:−'], ['M+', 'mem:1', 'M−', 'mem:-1'], ['Pol', 'ins:Pol(', 'Rec', 'ins:Rec('],
-    ['0', 'ins:0'], [',', 'ins:,', ';', 'ins:;'], ['×10ⁿ', 'ins:E'], ['+', 'ins:+'], ['=', 'eq'],
+    ['0', 'ins:0'], [',', 'ins:,', ';', 'ins:;'], ['×10ⁿ', 'ins:E'], ['+', 'ins:+'], ['▭/▭', 'ins:⌟', 'a b/c', 'fmt:mixed'], ['=', 'eq'],
   ];
   const keys = $('#keys');
   KEYS.forEach(([lab, act, slab, sact]) => {
@@ -55,7 +55,9 @@
     b.type = 'button';
     b.dataset.act = act;
     if (sact) { b.dataset.sact = sact; b.appendChild(el('small', 'sh', slab)); b.classList.add('has-sh'); }
-    b.appendChild(el('span', 'kl', lab));
+    const kl = el('span', 'kl', lab);
+    if (act === 'ins:⌟') { kl.textContent = ''; kl.classList.add('fkey'); kl.innerHTML = '<span class="nf"><span class="nn"><span class="ph"></span></span><span class="nd"><span class="ph"></span></span></span>'; b.setAttribute('aria-label', 'Frazione'); }
+    b.appendChild(kl);
     if (/^ins:[0-9,]$/.test(act)) b.classList.add('num');
     else if (/^ins:[÷×−+]$/.test(act)) b.classList.add('op');
     else if (act === 'eq') b.classList.add('eq');
@@ -105,8 +107,12 @@
     let [s, en] = [expr.selectionStart, expr.selectionEnd];
     if (typeof s !== 'number') { s = en = expr.value.length; }
     // dopo un risultato, un operatore continua dal risultato (ANS)
+    if (t === '⌟' && expr.dataset.done !== '1' && !/[0-9A-Za-zπ)!%°′″⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(expr.value.slice(0, s))) {
+      toast('Frazione: scrivi il numeratore, premi ▭/▭, poi scrivi il denominatore');
+      return;
+    }
     if (expr.dataset.done === '1') {
-      if (/^([÷×−+^!%°′″]|nCr|nPr|ˣ√)/.test(t)) { expr.value = 'ans'; s = en = 3; }
+      if (/^([÷×−+^!%°′″⌟]|nCr|nPr|ˣ√)/.test(t)) { expr.value = 'ans'; s = en = 3; }
       else { expr.value = ''; s = en = 0; }
       expr.dataset.done = '';
     }
@@ -131,14 +137,37 @@
     afterEdit();
   }
   const evOpts = out => ({ angle: state.angle, ans: state.ans, vars: state.vars, out: out });
+  const hasFrac = src => String(src).indexOf('⌟') >= 0;
+  // frazione disegnata (una sopra l'altra); mixed: come numero misto (2 e 1/3)
+  function fracHTML(v, mixed) {
+    const f = C.fracParts(v);
+    if (!f) return null;
+    const sg = f.neg ? '−' : '';
+    const fr = (n, d) => '<span class="nf"><span class="nn">' + n + '</span><span class="nd">' + d + '</span></span>';
+    if (f.q === 1) return sg + f.p;
+    if (mixed && f.w > 0) return sg + f.w + (f.r ? fr(f.r, f.q) : '');
+    return sg + fr(f.p, f.q);
+  }
+  function setPreview(html) { const p = $('#preview'); p.innerHTML = html; p.classList.toggle('big', html.indexOf('class="nf"') >= 0); }
+  function updateNatural() {
+    const n = $('#natural');
+    const on = hasFrac(expr.value) && expr.dataset.done !== '1';
+    n.hidden = !on;
+    n.innerHTML = on ? C.natural(expr.value) : '';
+  }
   function afterEdit() {
     const p = $('#preview');
     p.classList.remove('err');
     state.view = null;
+    updateNatural();
     if (expr.dataset.done === '1') return;
-    if (!expr.value.trim()) { p.textContent = ''; return; }
-    try { p.textContent = '= ' + C.fmt(C.evaluate(expr.value, evOpts({})), 12); }
-    catch (e) { p.textContent = ''; }
+    if (!expr.value.trim()) { setPreview(''); return; }
+    try {
+      const v = C.evaluate(expr.value, evOpts({}));
+      const f = hasFrac(expr.value) ? fracHTML(v) : null;
+      if (f) setPreview('= ' + f);
+      else { p.textContent = '= ' + C.fmt(v, 12); p.classList.remove('big'); }
+    } catch (e) { setPreview(''); }
   }
   // calcola l'espressione scritta; restituisce true se riuscito
   function commit() {
@@ -164,7 +193,10 @@
       expr.value = toExprString(v);
       expr.dataset.done = '1';
       state.view = null;
-      p.textContent = info; p.classList.remove('err');
+      p.textContent = info; p.classList.remove('err', 'big');
+      updateNatural();
+      // con le frazioni il risultato si vede come frazione (come sulla Casio); S⇔D passa ai decimali
+      if (!info && hasFrac(src) && C.fracParts(v) && C.fracParts(v).q !== 1) { state.view = 'frac'; setPreview('= ' + fracHTML(v)); }
       updateMem();
       return true;
     } catch (e) {
@@ -178,12 +210,20 @@
     if (!expr.value.trim() && !state.history.length) return;
     const p = $('#preview');
     p.classList.remove('err');
-    if (toggle && state.view === kind) { state.view = null; p.textContent = ''; return; }
-    state.view = kind;
+    p.classList.remove('big');
     const v = state.ans;
-    if (kind === 'frac') {
-      const f = C.fmtFrac(v);
-      p.textContent = f === null ? 'Non si può scrivere come frazione (denominatore oltre 100 000)' : '= ' + f;
+    if (toggle && state.view === kind && kind === 'mixed' && fracHTML(v)) { state.view = 'frac'; setPreview('= ' + fracHTML(v)); return; }
+    if (toggle && state.view === kind) {
+      state.view = null;
+      // dalla frazione ai decimali: il valore decimale si legge nella riga
+      p.textContent = kind === 'frac' || kind === 'mixed' ? '= ' + C.fmt(v, 12) : '';
+      return;
+    }
+    state.view = kind;
+    if (kind === 'frac' || kind === 'mixed') {
+      const f = fracHTML(v, kind === 'mixed');
+      if (f === null) p.textContent = 'Non si può scrivere come frazione (denominatore oltre 100 000)';
+      else setPreview('= ' + f);
     } else if (kind === 'eng') p.textContent = '= ' + C.fmtEng(v, 10);
     else if (kind === 'dms') {
       p.textContent = state.angle === 'rad' ? '= ' + C.fmtDMS(v * 180 / Math.PI) + '   (radianti convertiti in gradi)' : '= ' + C.fmtDMS(v);
@@ -243,7 +283,9 @@
     state.history.slice(-30).forEach(item => {
       const li = el('li');
       const a = el('button', 'h-expr', item.e); a.type = 'button';
-      const b = el('button', 'h-val', '= ' + C.fmt(item.v, 12)); b.type = 'button';
+      if (hasFrac(item.e)) a.innerHTML = C.natural(item.e);
+      const fv = hasFrac(item.e) ? C.fmtFrac(item.v) : null;
+      const b = el('button', 'h-val', '= ' + (fv ? fv.split('   ')[0] : C.fmt(item.v, 12))); b.type = 'button';
       if (item.i) b.title = item.i;
       a.addEventListener('click', () => { expr.value = item.e; expr.dataset.done = ''; afterEdit(); });
       b.addEventListener('click', () => { insert('ans'); state.ans = item.v; store.set('ans', item.v); afterEdit(); toast('Valore messo in ANS'); });

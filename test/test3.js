@@ -108,5 +108,23 @@ let yr = N.autoRange([C.compile('x³ − 3x')], -3, 3); is('y senza asintoti: cu
 yr = N.autoRange([C.compile('1/(x − 1)')], -4, 4); is('y con asintoto: limitata', yr[1] < 50, true);
 yr = N.autoRange([C.compile('3')], -5, 5); is('y costante', yr[0] < 3 && yr[1] > 3, true);
 
+// --- frazioni (tasto ▭/▭, segno ⌟) ---
+eq('fr 2/3', C.evaluate('2⌟3'), 2 / 3); eq('fr somma', C.evaluate('2⌟3+1⌟6'), 5 / 6); eq('fr mista', C.evaluate('1⌟1⌟2'), 1.5);
+eq('fr mista neg', C.evaluate('−1⌟1⌟2'), -1.5); eq('fr potenza prima', C.evaluate('2⌟3²'), 2 / 9); eq('fr parentesi', C.evaluate('(1+2)⌟(4+5)'), 1 / 3);
+eq('fr den neg', C.evaluate('2⌟−3'), -2 / 3); eq('fr per', C.evaluate('3·2⌟3'), 2); eq('fr implicita', C.evaluate('2⌟3π'), 2 * Math.PI / 3);
+eq('fr esponente', C.evaluate('2^2⌟3'), 4 / 3); eq('fr esp tra parentesi', C.evaluate('8^(1⌟3)'), 2); eq('fr radice', C.evaluate('√(4)⌟3'), 2 / 3);
+eq('fr ans', C.evaluate('ans⌟4', { ans: 3 }), 0.75); eq('fr memoria', C.evaluate('A⌟2', { vars: { A: 5 } }), 2.5);
+eq('fr compile', C.compile('1⌟x')(4), 0.25);
+err('fr den 0', () => C.evaluate('2⌟0')); err('fr incompleta', () => C.evaluate('2⌟')); err('fr senza num', () => C.evaluate('⌟3'));
+err('fr 4 parti', () => C.evaluate('1⌟2⌟3⌟4')); err('fr mista den 0', () => C.evaluate('1⌟2⌟0'));
+is('fr parti', JSON.stringify(C.fracParts(7 / 3)), '{"neg":false,"p":7,"q":3,"w":2,"r":1}');
+is('fr parti neg', JSON.stringify(C.fracParts(-0.75)), '{"neg":true,"p":3,"q":4,"w":0,"r":3}'); is('fr parti π', C.fracParts(Math.PI), null);
+const NF = (n, d) => '<span class="nf"><span class="nn">' + n + '</span><span class="nd">' + d + '</span></span>';
+is('nat 2/3', C.natural('2⌟3'), NF('2', '3')); is('nat mista', C.natural('1⌟1⌟2'), '1' + NF('1', '2'));
+is('nat parentesi', C.natural('(1+2)⌟(4+5)'), NF('1+2', '4+5')); is('nat potenza', C.natural('2^2⌟3'), NF('2<sup>2</sup>', '3'));
+is('nat quadrato', C.natural('2⌟3²'), NF('2', '3²')); is('nat somma', C.natural('2⌟3+1⌟6'), NF('2', '3') + '+' + NF('1', '6'));
+is('nat vuoto', C.natural('2⌟'), NF('2', '<span class="ph"></span>')); is('nat senza frazioni', C.natural('2+3'), '2+3');
+is('nat escape', C.natural('<b>'), '&lt;b&gt;');
+
 console.log('Risultati: ' + ok + ' superati, ' + fail + ' falliti');
 if (fail) process.exitCode = 1;

@@ -103,6 +103,7 @@
         i = j; continue;
       }
       if (c === '√') { t.push({ t: 'root' }); i++; continue; }
+      if (c === '⌟') { t.push({ t: 'frac' }); i++; continue; } // frazione (tasto ■/□): 2⌟3 = 2/3 ; 1⌟1⌟2 = 1 e 1/2
       if ('+-*/^()!%°;'.indexOf(c) >= 0) { t.push({ t: c }); i++; continue; }
       throw new CalcError('Carattere non valido: «' + c + '»');
     }
@@ -233,7 +234,7 @@
           const r = parseUnary();
           if (tok.t === '/') { if (r === 0) throw new CalcError('Divisione per zero'); v = v / r; } else v = v * r;
         } else if (startsPrimary(tok)) {
-          v = v * parsePower(); // moltiplicazione implicita: 2π, 3(4+1), 2A
+          v = v * parseFrac(); // moltiplicazione implicita: 2π, 3(4+1), 2A
         } else break;
       }
       return v;
@@ -242,7 +243,34 @@
       const tok = peek();
       if (tok && tok.t === '-') { next(); return -parseUnary(); }
       if (tok && tok.t === '+') { next(); return parseUnary(); }
+      return parseFrac();
+    }
+    // frazione: viene dopo potenze e radici, prima del segno meno (come sulla Casio): 2⌟3² = 2/9
+    // operando con segno, senza frazioni (esponente, radicando di ˣ√, parti di una frazione)
+    function fracPart() {
+      const tok = peek();
+      if (tok && tok.t === '-') { next(); return -fracPart(); }
+      if (tok && tok.t === '+') { next(); return fracPart(); }
       return parsePower();
+    }
+    function fracDen() {
+      if (!peek() || peek().t === 'frac') throw new CalcError('Frazione incompleta: scrivi numeratore, tasto frazione, denominatore');
+      return fracPart();
+    }
+    function parseFrac() {
+      const a = parsePower();
+      if (!peek() || peek().t !== 'frac') return a;
+      next();
+      const b = fracDen();
+      if (peek() && peek().t === 'frac') { // frazione mista: intero, numeratore, denominatore
+        next();
+        const c = fracDen();
+        if (c === 0) throw new CalcError('Divisione per zero');
+        if (peek() && peek().t === 'frac') throw new CalcError('Una frazione mista ha tre parti: intero ⌟ numeratore ⌟ denominatore');
+        return a < 0 ? a - b / c : a + b / c;
+      }
+      if (b === 0) throw new CalcError('Divisione per zero');
+      return a / b;
     }
     function parsePower() {
       let base = parsePostfix();
@@ -250,12 +278,12 @@
         const tok = peek();
         if (tok && tok.t === '^') {
           next();
-          const ex = parseUnary(); // associativa a destra: 2^3^2 = 2^9
+          const ex = fracPart(); // associativa a destra: 2^3^2 = 2^9 ; la frazione non entra nell'esponente: 2^2⌟3 = 4/3
           const r = Math.pow(base, ex);
           if (isNaN(r)) throw new CalcError('Potenza non definita');
           return r;
         }
-        if (tok && tok.t === 'xroot') { next(); return nthRoot(base, parseUnary()); }
+        if (tok && tok.t === 'xroot') { next(); return nthRoot(base, fracPart()); }
         if (tok && tok.t === 'id' && INFIX[tok.v]) {
           next();
           const k = parsePostfix();
@@ -320,12 +348,13 @@
         if (INFIX[tok.v]) throw new CalcError((tok.v === 'ncr' ? 'nCr' : 'nPr') + ': scrivi prima n, poi nCr, poi r (es. 5nCr2)');
         throw new CalcError('Nome sconosciuto: «' + tok.v + '»');
       }
+      if (tok.t === 'frac') throw new CalcError('Scrivi prima il numeratore, poi il tasto frazione, poi il denominatore');
       throw new CalcError('Simbolo inatteso: «' + (tok.t === 'xroot' ? 'ˣ√' : tok.t) + '»');
     }
 
     const v = parseExpr();
     if (p < tk.length && tk[p].t === ';') throw new CalcError('«;» si usa solo dentro log( ), Pol( ) e Rec( )');
-    if (p < tk.length) throw new CalcError('Simbolo inatteso: «' + (tk[p].t === 'num' ? tk[p].v : tk[p].t === 'var' || tk[p].t === 'id' ? tk[p].v : tk[p].t) + '»');
+    if (p < tk.length) throw new CalcError('Simbolo inatteso: «' + (tk[p].t === 'num' ? tk[p].v : tk[p].t === 'var' || tk[p].t === 'id' ? tk[p].v : tk[p].t === 'frac' ? '⌟' : tk[p].t) + '»');
     if (!isFinite(v)) throw new CalcError('Risultato troppo grande');
     return v;
   }
@@ -388,6 +417,87 @@
       return s + '   (= ' + (p < 0 ? '−' : '') + w + ' e ' + r + '/' + q + ')';
     }
     return s;
+  }
+  // parti di una frazione per il disegno: { neg, p, q, w (intero della mista), r (resto) } ; null se non esiste
+  function fracParts(x) {
+    const f = toFraction(x);
+    if (!f) return null;
+    const p = Math.abs(f[0]), q = f[1];
+    return { neg: f[0] < 0, p: p, q: q, w: Math.floor(p / q), r: p % q };
+  }
+  // «display naturale»: l'espressione in HTML con le frazioni ⌟ disegnate una sopra l'altra
+  // (stesse precedenze del calcolo: potenze e radici prima della frazione)
+  function natural(src) {
+    const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const toks = String(src).match(/\d+(?:[.,]\d*)?(?:E[+\-−]?\d*)?|[A-Za-z]+\(|ˣ√\(|√\(|ans|pi|nCr|nPr|[()⌟^]|[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+|[\s\S]/g) || [];
+    let i = 0;
+    function list(inGroup) {
+      const items = [];
+      while (i < toks.length) {
+        const t = toks[i++];
+        if (t === ')') { if (inGroup) return { items: items, closed: true }; items.push({ k: 't', v: t }); continue; }
+        if (t.length > 1 && t[t.length - 1] === '(' || t === '(') { const g = list(true); items.push({ k: 'g', open: t, kids: g.items, closed: g.closed }); }
+        else items.push({ k: t === '⌟' ? 'f' : t === '^' ? 'p' : 't', v: t });
+      }
+      return { items: items, closed: false };
+    }
+    const POST = /^([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+|[!%°′″])$/, SIGN = /^[−+-]$/, PH = { k: 'ph' };
+    const isOp = n => n && (n.k === 'g' || n.k === 'seq' || n.k === 'pow' || n.k === 'fr' || (n.k === 't' && !SIGN.test(n.v) && !/^[×÷*/:;,\s]$/.test(n.v) && !POST.test(n.v)));
+    function build(items) {
+      items = items.map(n => n.k === 'g' ? Object.assign({}, n, { kids: build(n.kids) }) : n);
+      // radice senza parentesi e segni postfissi (², !, %, °) attaccati all'operando
+      let a = [];
+      for (let k = 0; k < items.length; k++) {
+        const n = items[k];
+        if (n.k === 't' && POST.test(n.v) && isOp(a[a.length - 1])) a[a.length - 1] = { k: 'seq', kids: [a[a.length - 1], n] };
+        else a.push(n);
+      }
+      // potenze: base ^ (segno) operando
+      let b = [];
+      for (let k = 0; k < a.length; k++) {
+        if (a[k].k === 'p' && isOp(b[b.length - 1])) {
+          let e = PH, sg = null;
+          if (a[k + 1] && a[k + 1].k === 't' && SIGN.test(a[k + 1].v)) { sg = a[k + 1]; k++; }
+          if (isOp(a[k + 1]) && a[k + 1].k !== 'fr') { e = a[k + 1]; k++; }
+          b[b.length - 1] = { k: 'pow', b: b[b.length - 1], e: sg ? { k: 'seq', kids: [sg, e] } : e };
+        } else b.push(a[k]);
+      }
+      // √ senza parentesi prende l'operando che segue
+      let c = [];
+      for (let k = b.length - 1; k >= 0; k--) {
+        if (b[k].k === 't' && b[k].v === '√' && isOp(c[0])) c[0] = { k: 'seq', kids: [b[k], c[0]] };
+        else c.unshift(b[k]);
+      }
+      // frazioni: numeratore = operando prima del ⌟, denominatore = operando dopo (anche con segno)
+      const out = [];
+      const take = k => {
+        let sg = null;
+        if (c[k] && c[k].k === 't' && SIGN.test(c[k].v)) { sg = c[k]; k++; }
+        let n = PH;
+        if (isOp(c[k]) && c[k].k !== 'f') { n = c[k]; k++; }
+        return [sg ? { k: 'seq', kids: [sg, n] } : n, k];
+      };
+      for (let k = 0; k < c.length; k++) {
+        if (c[k].k !== 'f') { out.push(c[k]); continue; }
+        const num = isOp(out[out.length - 1]) && out[out.length - 1].k !== 'fr' ? out.pop() : PH;
+        let [den, k2] = take(k + 1);
+        if (c[k2] && c[k2].k === 'f') {
+          const [d2, k3] = take(k2 + 1);
+          out.push({ k: 'fr', w: num, n: den, d: d2 }); k = k3 - 1;
+        } else { out.push({ k: 'fr', n: num, d: den }); k = k2 - 1; }
+      }
+      return out;
+    }
+    const inner = n => n.k === 'g' && n.open === '(' ? n.kids.map(r).join('') : r(n);
+    function r(n) {
+      if (n.k === 'ph') return '<span class="ph"></span>';
+      if (n.k === 't' || n.k === 'f' || n.k === 'p') return esc(n.k === 'f' ? '⌟' : n.v);
+      if (n.k === 'seq') return n.kids.map(r).join('');
+      if (n.k === 'g') return esc(n.open) + n.kids.map(r).join('') + (n.closed ? ')' : '');
+      if (n.k === 'pow') return r(n.b) + '<sup>' + inner(n.e) + '</sup>';
+      return (n.w ? r(n.w) : '') + '<span class="nf"><span class="nn">' + inner(n.n) + '</span><span class="nd">' + inner(n.d) + '</span></span>';
+    }
+    return build(list(false).items).map(r).join('');
   }
   // gradi decimali → gradi, primi, secondi (secondi arrotondati al centesimo)
   function fmtDMS(x) {
@@ -1069,7 +1179,7 @@
   function addTopics(list) { list.forEach(t => TOPICS.push(t)); }
   function addCalcs(list) { list.forEach(c => CALCS.push(c)); }
 
-  const Core = { fmt, fq, evaluate, compile, CalcError, fmtEng, toFraction, fmtFrac, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
+  const Core = { fmt, fq, evaluate, compile, CalcError, fmtEng, toFraction, fmtFrac, fracParts, natural, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);

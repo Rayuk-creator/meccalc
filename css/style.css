@@ -67,7 +67,7 @@ main { flex: 1; min-height: 0; }
 .key.op { color: var(--accent); font-size: 1.4rem; }
 .key.fn { color: #c9d6e3; font-size: .95rem; }
 .key.del { color: var(--ko); }
-.key.eq { grid-column: span 2; background: var(--accent); color: #1a1205; font-weight: 800; font-size: 1.5rem; border-color: var(--accent); }
+.key.eq { background: var(--accent); color: #1a1205; font-weight: 800; font-size: 1.5rem; border-color: var(--accent); }
 .tip { color: var(--muted); font-size: .8rem; text-align: center; margin: 0; }
 
 /* ---------- calcoli ---------- */
@@ -266,3 +266,17 @@ svg.beam .dM { fill: rgba(242, 162, 58, .3); stroke: var(--accent); stroke-width
 .tablebox[open] { padding-bottom: 12px; }
 .tablebox .tablewrap { max-height: 60vh; overflow: auto; }
 .readout { white-space: pre-wrap; }
+
+/* frazioni disegnate (display naturale) */
+.natural { text-align: right; font-size: 1.7rem; line-height: 1.2; min-height: 1.2em; padding: 2px 0; overflow-x: auto; white-space: nowrap; }
+.nf { display: inline-flex; flex-direction: column; align-items: stretch; vertical-align: middle; text-align: center; margin: 0 .12em; font-size: .82em; line-height: 1.15; }
+.nf > .nn { border-bottom: 2px solid currentColor; padding: 0 .2em 1px; }
+.nf > .nd { padding: 1px .2em 0; }
+.ph { display: inline-block; width: .6em; height: .8em; border: 1.5px dashed currentColor; border-radius: 2px; vertical-align: middle; opacity: .7; }
+.natural sup, .h-expr sup { font-size: .65em; }
+.preview.big { font-size: 1.5rem; color: var(--text, #e8eef5); }
+.h-expr .nf { font-size: .8em; }
+.key .fkey .nf { font-size: 1rem; margin: 0; line-height: 1; }
+.key .fkey .nf > .nn { padding: 0 .15em 2px; }
+.key .fkey .nf > .nd { padding: 2px .15em 0; }
+.key .fkey .ph { width: .75em; height: .6em; opacity: 1; border-style: solid; }
