@@ -355,6 +355,328 @@
     return { res: res, steps: steps, roots: roots.map(r => r.x) };
   }
 
+  /* ======================= EQUAZIONI FRATTE ======================= */
+  // polinomi come vettori di coefficienti dal grado 0 in su: [c0, c1, c2…]
+  const pTrim = p => {
+    const m = Math.max.apply(null, p.map(Math.abs).concat([0]));
+    const q = p.map(c => snap(Math.abs(c) <= 1e-12 * m ? 0 : c));
+    while (q.length > 1 && q[q.length - 1] === 0) q.pop();
+    return q.length ? q : [0];
+  };
+  const pDeg = p => { const q = pTrim(p); return q.length === 1 && q[0] === 0 ? -1 : q.length - 1; };
+  const pIsConst = p => pDeg(p) <= 0;
+  const pAdd = (a, b) => pTrim(Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] || 0) + (b[i] || 0)));
+  const pScale = (a, k) => pTrim(a.map(c => c * k));
+  const pMul = (a, b) => { const r = new Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { r[i + j] += x * y; })); return pTrim(r); };
+  const pEval = (p, x) => p.reduceRight((acc, c) => acc * x + c, 0);
+  const pSize = (p, x) => p.reduceRight((acc, c) => acc * Math.abs(x) + Math.abs(c), 0);
+  function pDiv(a, b) { // divisione con resto
+    a = pTrim(a); b = pTrim(b);
+    const db = b.length - 1, q = new Array(Math.max(1, a.length - db)).fill(0), r = a.slice();
+    for (let i = a.length - 1; i >= db; i--) {
+      const k = r[i] / b[db]; q[i - db] = k;
+      for (let j = 0; j <= db; j++) r[i - db + j] -= k * b[j];
+      r[i] = 0;
+    }
+    return { q: pTrim(q), r: pTrim(r.slice(0, Math.max(1, db))) };
+  }
+  const pSame = (a, b) => { a = pTrim(a); b = pTrim(b); const m = Math.max.apply(null, a.concat(b).map(Math.abs)); return a.length === b.length && a.every((c, i) => Math.abs(c - b[i]) <= 1e-10 * Math.max(1, m)); };
+  const SUPD = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const xPow = n => n === 0 ? '' : n === 1 ? 'x' : 'x' + String(n).split('').map(c => SUPD[c]).join('');
+  const pf = p => { const q = pTrim(p); return poly(q.slice().reverse(), q.map((_, i) => xPow(q.length - 1 - i))); };
+  // valore «pulito»: frazione con denominatore piccolo se il numero lo è
+  function niceRat(x) {
+    const fr = C.toFraction(x, 1000);
+    return fr && Math.abs(fr[0] / fr[1] - x) <= 1e-9 * Math.max(1, Math.abs(x)) ? fr : null;
+  }
+  const fx = x => { const r = niceRat(x); return r && r[1] !== 1 ? (r[0] < 0 ? '−' : '') + Math.abs(r[0]) + '/' + r[1] : f(x); };
+
+  // zeri reali di un polinomio con molteplicità; resta il fattore senza zeri reali
+  function pRoots(p) {
+    p = pTrim(p);
+    const n = p.length - 1;
+    let cand = [];
+    if (n === 1) cand = [-p[0] / p[1]];
+    else if (n === 2) { const r = quadRoots(p[2], p[1], p[0]); cand = r.real || []; }
+    else if (n === 3) {
+      const x1 = cubicRealRoot(p[3], p[2], p[1], p[0]);
+      const b2 = p[2] + p[3] * x1, c2 = p[1] + b2 * x1, r = quadRoots(p[3], b2, c2);
+      cand = [x1].concat(r.real || []);
+    } else if (n > 3) {
+      const B = 1 + Math.max.apply(null, p.slice(0, n).map(c => Math.abs(c / p[n])));
+      cand = findRoots(x => pEval(p, x), -B, B, 40000).map(r => r.x);
+    }
+    cand = cand.map(x => { const r = niceRat(x); return snap(r ? r[0] / r[1] : x); }).sort((u, v) => u - v);
+    const roots = [];
+    let rest = p;
+    cand.forEach(x => {
+      if (roots.some(r => Math.abs(r.x - x) <= 1e-9 * Math.max(1, Math.abs(x)))) return;
+      let m = 0;
+      while (pDeg(rest) > 0 && Math.abs(pEval(rest, x)) <= 1e-9 * Math.max(1e-300, pSize(rest, x))) {
+        const rr = niceRat(x);
+        rest = pDiv(rest, rr ? [-rr[0], rr[1]] : [-x, 1]).q; m++;
+      }
+      if (m) roots.push({ x: x, m: m });
+    });
+    return { roots: roots, rest: pTrim(rest) };
+  }
+  // fattori di un denominatore: (x − 2), (2x + 1), x … ; quelli con zeri non razionali restano insieme
+  function factorize(p) {
+    const { roots, rest } = pRoots(p);
+    const fac = [];
+    let other = rest;
+    roots.forEach(r => {
+      const rr = niceRat(r.x);
+      if (rr) {
+        const poly1 = [-rr[0], rr[1]];
+        const str = rr[0] === 0 ? 'x' : '(' + pf(poly1) + ')';
+        fac.push({ key: 'r' + rr[0] + '/' + rr[1], poly: poly1, str: str, m: r.m, x: r.x });
+      } else for (let k = 0; k < r.m; k++) other = pMul(other, [-r.x, 1]);
+    });
+    if (pDeg(other) > 0) {
+      const lead = other[other.length - 1], mon = pScale(other, 1 / lead);
+      fac.push({ key: 'p' + mon.map(c => c.toPrecision(9)).join(','), poly: mon, str: '(' + pf(mon) + ')', m: 1, x: Infinity });
+      other = [lead];
+    }
+    return { roots: roots, fac: fac, k: other[0] };
+  }
+  const facStr = (k, fac) => {
+    const body = fac.map(x => x.str + (x.m > 1 ? xPow(x.m).slice(1) : '')).join('·');
+    const kk = Math.abs(k - 1) <= 1e-12 ? '' : Math.abs(k + 1) <= 1e-12 ? '−' : f(k) + '·';
+    return kk + body;
+  };
+
+  // l'espressione diventa una frazione di polinomi {n, d}; dens raccoglie i denominatori con la x
+  function ratParse(src, opts) {
+    const tk = C.tokenize(src);
+    if (!tk.length) throw new CalcError('Membro vuoto');
+    let p = 0;
+    const peek = () => tk[p], next = () => tk[p++];
+    const dens = [];
+    let hasX = false;
+    const K = v => ({ n: [v], d: [1] });
+    const isK = a => pIsConst(a.n) && pIsConst(a.d);
+    const kv = a => a.n[0] / a.d[0];
+    const add = (a, b, s) => pSame(a.d, b.d) ? { n: pAdd(a.n, pScale(b.n, s)), d: a.d } : { n: pAdd(pMul(a.n, b.d), pScale(pMul(b.n, a.d), s)), d: pMul(a.d, b.d) };
+    const mul = (a, b) => ({ n: pMul(a.n, b.n), d: pMul(a.d, b.d) });
+    function div(a, b) {
+      if (pDeg(b.n) < 0) throw new CalcError('Divisione per zero');
+      if (!pIsConst(b.n)) dens.push(b.d.length === 1 ? pScale(b.n, 1 / b.d[0]) : b.n);
+      return { n: pMul(a.n, b.d), d: pMul(a.d, b.n) };
+    }
+    // tratto di soli numeri (funzioni, radici, postfissi): lo calcola la calcolatrice
+    function numeric(slice, what) {
+      if (slice.some(t => t.t === 'var' && t.v === 'X')) throw new CalcError(what + ' con la x dentro: non è un’equazione fratta. Usa «Equazione qualsiasi»');
+      return K(C.evaluate(null, Object.assign({}, opts, { tokens: slice })));
+    }
+    function groupEnd(i) { // indice dopo la parentesi che chiude quella aperta in i
+      let lvl = 0;
+      for (let j = i; j < tk.length; j++) { if (tk[j].t === '(') lvl++; else if (tk[j].t === ')' && --lvl === 0) return j + 1; }
+      return tk.length;
+    }
+    const startsPrimary = t => t && (t.t === 'num' || t.t === 'var' || t.t === '(' || t.t === 'root' || (t.t === 'id' && t.v !== 'ncr' && t.v !== 'npr'));
+    function expr() {
+      let v = term();
+      while (peek() && (peek().t === '+' || peek().t === '-')) { const s = next().t === '+' ? 1 : -1; v = add(v, term(), s); }
+      return v;
+    }
+    function term() {
+      let v = unary();
+      for (;;) {
+        const t = peek();
+        if (t && (t.t === '*' || t.t === '/')) { next(); const r = unary(); v = t.t === '*' ? mul(v, r) : div(v, r); }
+        else if (startsPrimary(t)) v = mul(v, frac());
+        else return v;
+      }
+    }
+    function unary() {
+      const t = peek();
+      if (t && t.t === '-') { next(); const v = unary(); return { n: pScale(v.n, -1), d: v.d }; }
+      if (t && t.t === '+') { next(); return unary(); }
+      return frac();
+    }
+    function signed() {
+      const t = peek();
+      if (t && t.t === '-') { next(); const v = signed(); return { n: pScale(v.n, -1), d: v.d }; }
+      if (t && t.t === '+') { next(); return signed(); }
+      return power();
+    }
+    function frac() {
+      const a = power();
+      if (!peek() || peek().t !== 'frac') return a;
+      next();
+      if (!peek()) throw new CalcError('Frazione incompleta');
+      const b = signed();
+      if (peek() && peek().t === 'frac') {
+        next(); const c = signed();
+        const bc = div(b, c);
+        return isK(a) && kv(a) < 0 ? add(a, bc, -1) : add(a, bc, 1);
+      }
+      return div(a, b);
+    }
+    function power() {
+      const start = p;
+      let base = postfix();
+      for (;;) {
+        const t = peek();
+        if (t && t.t === '^') {
+          next();
+          const e = signed();
+          if (!isK(e)) throw new CalcError('La x all’esponente non è un’equazione fratta: usa «Equazione qualsiasi»');
+          const ev = kv(e);
+          if (isK(base)) return K(Math.pow(kv(base), ev));
+          if (!Number.isInteger(ev) || Math.abs(ev) > 30) throw new CalcError('Con la x alla base, l’esponente deve essere un numero intero');
+          let r = K(1);
+          for (let k = 0; k < Math.abs(ev); k++) r = mul(r, base);
+          return ev < 0 ? div(K(1), r) : r;
+        }
+        if (t && (t.t === 'xroot' || (t.t === 'id' && (t.v === 'ncr' || t.v === 'npr')))) {
+          // radice n-esima o nCr: solo numeri
+          next(); signed();
+          return numeric(tk.slice(start, p), t.t === 'xroot' ? 'Radice' : 'nCr/nPr');
+        }
+        return base;
+      }
+    }
+    function postfix() {
+      const start = p;
+      let v = primary();
+      while (peek() && (peek().t === '!' || peek().t === '%' || peek().t === '°')) {
+        const t = next();
+        if (t.t === '%') { v = { n: pScale(v.n, 0.01), d: v.d }; continue; }
+        if (!isK(v)) throw new CalcError('«' + t.t + '» si può usare solo sui numeri');
+        v = numeric(tk.slice(start, p), '«' + t.t + '»');
+      }
+      return v;
+    }
+    function primary() {
+      const t = next();
+      if (!t) throw new CalcError('Espressione incompleta');
+      if (t.t === 'num') return K(t.v);
+      if (t.t === '(') { const v = expr(); if (peek() && peek().t === ')') next(); else if (peek()) throw new CalcError('Manca una parentesi «)»'); return v; }
+      if (t.t === 'var') {
+        if (t.v === 'X') { hasX = true; return { n: [0, 1], d: [1] }; }
+        return numeric([t], 'Memoria');
+      }
+      if (t.t === 'root' || (t.t === 'id' && C.evaluate && !['pi', 'e', 'ans'].includes(t.v))) {
+        // funzione o radice: calcolata come numero (senza x dentro)
+        const i0 = p - 1;
+        let j = p;
+        if (tk[j] && tk[j].t === '(') j = groupEnd(j);
+        else { if (!tk[j]) throw new CalcError('Espressione incompleta'); j++; }
+        p = j;
+        return numeric(tk.slice(i0, j), t.t === 'root' ? 'Radice' : 'Funzione «' + t.v + '»');
+      }
+      if (t.t === 'id') return numeric([t], 'Costante');
+      if (t.t === 'frac') throw new CalcError('Frazione: scrivi prima il numeratore');
+      throw new CalcError('Simbolo inatteso: «' + t.t + '»');
+    }
+    const v = expr();
+    if (p < tk.length) throw new CalcError(tk[p].t === ')' ? 'C’è una parentesi «)» di troppo' : 'Simbolo inatteso nell’equazione');
+    return { v: v, dens: dens, hasX: hasX };
+  }
+
+  // equazione fratta col metodo di scuola: C.E., m.c.m., equazione intera, soluzioni accettabili
+  function fractional(src, opts) {
+    opts = Object.assign({}, opts || {});
+    const [Ls, Rs] = splitEquation(src);
+    const L = ratParse(Ls, opts), R = ratParse(Rs, opts);
+    if (!L.hasX && !R.hasX) throw new CalcError('Nell’equazione manca l’incognita x');
+    const steps = ['Equazione: ' + Ls + ' = ' + Rs];
+    const res = [];
+    // denominatori e loro scomposizione
+    const seen = [], mcm = {}, ce = [];
+    let kmcm = 1; // parte numerica del m.c.m. (m.c.m. dei coefficienti interi)
+    const gcdI = (a, b) => b ? gcdI(b, a % b) : Math.abs(a);
+    L.dens.concat(R.dens).forEach(d => {
+      if (seen.some(s => pSame(s, d) || pSame(pScale(s, -1), d))) return;
+      seen.push(d);
+      const F = factorize(d);
+      const fs = facStr(F.k, F.fac);
+      const plain = F.fac.length === 1 && F.fac[0].m === 1 && (F.fac[0].str === 'x' || Math.abs(F.k - 1) <= 1e-12);
+      steps.push('Denominatore ' + pf(d) + (plain ? '' : ' = ' + fs));
+      F.fac.forEach(x => { if (!mcm[x.key] || mcm[x.key].m < x.m) mcm[x.key] = x; });
+      const kk = Math.abs(F.k);
+      if (kmcm && Number.isInteger(kk) && kk > 0 && kk < 1e6) kmcm = kmcm * kk / gcdI(kmcm, kk); else kmcm = 0;
+      F.roots.forEach(r => { if (!ce.some(c => Math.abs(c - r.x) <= 1e-9 * Math.max(1, Math.abs(r.x)))) ce.push(r.x); });
+    });
+    ce.sort((u, v) => u - v);
+    const facs = Object.keys(mcm).map(k => mcm[k]).sort((a, b) => a.poly.length - b.poly.length || (a.str === 'x' ? -1 : b.str === 'x' ? 1 : a.x - b.x));
+    if (!seen.length) steps.push('Nessun denominatore contiene la x: l’equazione è intera (nessuna condizione di esistenza)');
+    else {
+      steps.push('Condizioni di esistenza (C.E.): ' + (ce.length ? ce.map(c => 'x ≠ ' + fx(c)).join(' ;  ') + '   (i denominatori non possono valere 0)' : 'nessuna, i denominatori non si annullano mai'));
+      const m1 = facStr(kmcm > 1 ? kmcm : 1, facs);
+      steps.push('Minimo comune multiplo dei denominatori: m.c.m. = ' + (facs.length === 1 && facs[0].m === 1 && !(kmcm > 1) ? m1.replace(/^\((.*)\)$/, '$1') : m1));
+    }
+    // tutto al primo membro e moltiplicato per il m.c.m.
+    const T = { n: pAdd(pMul(L.v.n, R.v.d), pScale(pMul(R.v.n, L.v.d), -1)), d: pMul(L.v.d, R.v.d) };
+    let M = [1];
+    facs.forEach(x => { for (let k = 0; k < x.m; k++) M = pMul(M, x.poly); });
+    let Np;
+    const dv = pDiv(pMul(T.n, M), T.d);
+    const scale = Math.max.apply(null, pMul(T.n, M).map(Math.abs).concat([1]));
+    Np = dv.r.every(c => Math.abs(c) <= 1e-8 * scale) ? dv.q : T.n;
+    // coefficienti interi semplici se possibile, primo coefficiente positivo
+    let Nq = pTrim(Np);
+    const rats = Nq.map(c => niceRat(c));
+    if (rats.every(r => r)) {
+      const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
+      const lcmD = rats.reduce((l, r) => l * r[1] / gcd(l, r[1]), 1);
+      const ints = rats.map(r => r[0] * lcmD / r[1]);
+      const g = ints.reduce((a, b) => gcd(a, b), 0) || 1;
+      Nq = ints.map(c => c / g);
+    }
+    if (Nq[Nq.length - 1] < 0) Nq = pScale(Nq, -1);
+    steps.push((seen.length ? 'Moltiplico i due membri per il m.c.m., porto tutto al primo membro e semplifico: ' : 'Porto tutto al primo membro e semplifico: ') + 'equazione intera ' + pf(Nq) + ' = 0');
+    const deg = pDeg(Nq);
+    let roots = [];
+    const ceText = ce.length ? ce.map(c => 'x ≠ ' + fx(c)).join(' ;  ') : '';
+    if (seen.length) res.push({ l: 'Condizioni di esistenza', text: ceText || 'nessuna' });
+    if (deg <= 0) {
+      if (deg < 0) {
+        steps.push('0 = 0: l’equazione è indeterminata (un’identità): va bene ogni x' + (ce.length ? ' che rispetta le C.E.' : ''));
+        res.push({ l: 'Risultato', text: 'Indeterminata: ogni x' + (ce.length ? ' con ' + ceText : '') });
+      } else {
+        steps.push(f(Nq[0]) + ' = 0 è falso: l’equazione è impossibile');
+        res.push({ l: 'Risultato', text: 'Equazione impossibile (nessuna soluzione)' });
+      }
+      return { res: res, steps: steps, roots: [] };
+    }
+    if (deg === 1) {
+      roots = [snap(-Nq[0] / Nq[1])];
+      steps.push('1° grado: x = ' + par(-Nq[0]) + ' / ' + par(Nq[1]) + ' = ' + fx(roots[0]));
+    } else if (deg === 2 || deg === 3) {
+      const r = deg === 2 ? quadratic(Nq[2], Nq[1], Nq[0]) : cubic(Nq[3], Nq[2], Nq[1], Nq[0]);
+      r.steps.slice(1).filter(s => !/^Vertice/.test(s)).forEach(s => steps.push(s));
+      roots = r.res.filter(x => typeof x.val === 'number').map(x => x.val);
+    } else {
+      const R2 = pRoots(Nq);
+      roots = R2.roots.map(r => r.x);
+      steps.push('Equazione di grado ' + deg + ': soluzioni reali cercate con la ricerca degli zeri (e controllate con Ruffini)' + (roots.length ? ': ' + roots.map(fx).join(' ;  ') : ''));
+    }
+    roots = roots.filter((x, i) => roots.findIndex(y => Math.abs(y - x) <= 1e-9 * Math.max(1, Math.abs(x))) === i).sort((u, v) => u - v);
+    const fL = C.compile(Ls, opts), fR = C.compile(Rs, opts);
+    const good = [];
+    roots.forEach(x => {
+      const bad = ce.find(c => Math.abs(c - x) <= 1e-9 * Math.max(1, Math.abs(c)));
+      if (bad !== undefined) { steps.push('x = ' + fx(x) + '  → NON accettabile: annulla un denominatore (C.E. x ≠ ' + fx(bad) + ')'); return; }
+      let ver = '';
+      try { const a = fL(x), b = fR(x); ver = ' (verifica: primo membro ' + f(snap(a, Math.abs(b))) + ' ; secondo membro ' + f(snap(b, Math.abs(a))) + ')'; } catch (e) { /* nessuna verifica */ }
+      steps.push('x = ' + fx(x) + '  → accettabile' + ver);
+      good.push(x);
+    });
+    if (!roots.length) steps.push('L’equazione intera non ha soluzioni reali');
+    if (!good.length) {
+      res.push({ l: 'Risultato', text: 'Equazione impossibile' + (roots.length ? ' (le soluzioni trovate non rispettano le C.E.)' : ' (nessuna soluzione reale)') });
+    } else good.forEach((x, i) => {
+      const nm = good.length > 1 ? 'x' + sub(i + 1) : 'x', rr = niceRat(x);
+      const item = { l: good.length > 1 ? 'Soluzione ' + (i + 1) : 'Soluzione', sym: nm, val: x, q: 'none', sig: SIG };
+      if (rr && rr[1] !== 1) { delete item.val; item.text = fx(x) + ' = ' + f(x); }
+      res.push(item);
+    });
+    return { res: res, steps: steps, roots: good };
+  }
+
   /* ======================= STUDIO DI FUNZIONE ======================= */
   function analyze(fSrc, gSrc, a, b, opts) {
     opts = opts || {};
@@ -402,7 +724,7 @@
     return [lo - pad, hi + pad];
   }
 
-  const Num = { quadratic, cubic, system, solve, findRoots, findExtrema, analyze, table, autoRange, snap };
+  const Num = { quadratic, cubic, system, solve, fractional, findRoots, findExtrema, analyze, table, autoRange, snap };
   if (typeof module !== 'undefined' && module.exports) module.exports = Num;
   else root.Num = Num;
 })(typeof window !== 'undefined' ? window : this);

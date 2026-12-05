@@ -759,6 +759,7 @@
       q3: { label: 'Equazione di 3° grado', formula: 'a·x³ + b·x² + c·x + d = 0', coefs: ['a', 'b', 'c', 'd'], ex: ['2', '−3', '−11', '6'] },
       s2: { label: 'Sistema di 2 equazioni (x, y)', formula: 'a₁·x + b₁·y = c₁\na₂·x + b₂·y = c₂', n: 2, ex: [['2', '3', '8'], ['1', '−1', '−1']] },
       s3: { label: 'Sistema di 3 equazioni (x, y, z)', formula: 'a₁·x + b₁·y + c₁·z = d₁\na₂·x + b₂·y + c₂·z = d₂\na₃·x + b₃·y + c₃·z = d₃', n: 3, ex: [['1', '1', '1', '6'], ['2', '−1', '3', '9'], ['1', '2', '−1', '2']] },
+      fr: { label: 'Equazione fratta (x al denominatore)', formula: 'Condizioni di esistenza → m.c.m. dei denominatori → equazione intera → soluzioni accettabili', ex: { eq: 'x/(x − 1) + 1/(x + 1) = 2/(x² − 1)' } },
       any: { label: 'Equazione qualsiasi (risolvi X)', formula: 'primo membro = secondo membro, con l’incognita X', ex: { eq: 'X³ − 2X = 5', g: '1', from: '', to: '' } },
     };
     let type = store.get('eqType', 'q2');
@@ -807,6 +808,12 @@
         }
         form.appendChild(g);
         form.appendChild(el('p', 'hint', 'Una riga per equazione. Se un’incognita manca in un’equazione, scrivi 0.'));
+      } else if (type === 'fr') {
+        const s = saved || {};
+        const d = el('label', 'row'); d.appendChild(el('span', 'lab', 'Equazione fratta (incognita x)'));
+        const eq = textIn('es. x/(x − 1) = 3/(x + 1)', s.eq, 'txtin'); d.appendChild(eq); form.appendChild(d);
+        form.appendChild(el('p', 'hint', 'Scrivi le frazioni con / e metti tra parentesi numeratori e denominatori lunghi: (x + 1)/(x − 2). Potenze con ^ o ² (x^2, x²). Si risolvono equazioni di qualsiasi grado: fino al 3° con le formule, oltre con la ricerca degli zeri.'));
+        fields = { eq: eq, fr: true };
       } else {
         const s = saved || {};
         const d = el('label', 'row'); d.appendChild(el('span', 'lab', 'Equazione (incognita X)'));
@@ -832,6 +839,7 @@
     }
     function save() {
       if (Array.isArray(fields)) store.set('eq:' + type, fields.map(i => i.value));
+      else if (fields.fr) store.set('eq:' + type, { eq: fields.eq.value });
       else store.set('eq:' + type, { eq: fields.eq.value, g: fields.g.value, from: fields.from.value, to: fields.to.value, mode: fields.rAll.checked ? 'all' : 'near' });
     }
     function solve() {
@@ -853,6 +861,9 @@
             }
           }
           r = N.system(A, B);
+        } else if (fields.fr) {
+          r = N.fractional(fields.eq.value, evo());
+          if (r.roots.length === 1) { state.vars.X = r.roots[0]; store.set('vars', state.vars); r.steps.push('La soluzione è salvata nella memoria X'); }
         } else {
           const o = evo();
           if (fields.rAll.checked) { o.from = valOf(fields.from, '«da X»'); o.to = valOf(fields.to, '«a X»'); }
@@ -869,11 +880,12 @@
     bEx.addEventListener('click', () => {
       const ex = TYPES[type].ex;
       if (Array.isArray(fields)) { const flat = [].concat.apply([], ex); fields.forEach((i, k) => { i.value = flat[k]; }); }
+      else if (fields.fr) fields.eq.value = ex.eq;
       else { fields.eq.value = ex.eq; fields.g.value = ex.g; fields.from.value = '−10'; fields.to.value = '10'; }
       solve();
     });
     bCl.addEventListener('click', () => {
-      if (Array.isArray(fields)) fields.forEach(i => { i.value = ''; }); else ['eq', 'g', 'from', 'to'].forEach(k => { fields[k].value = ''; });
+      if (Array.isArray(fields)) fields.forEach(i => { i.value = ''; }); else if (fields.fr) fields.eq.value = ''; else ['eq', 'g', 'from', 'to'].forEach(k => { fields[k].value = ''; });
       save(); out.innerHTML = '';
     });
     build();

@@ -1179,7 +1179,7 @@
   function addTopics(list) { list.forEach(t => TOPICS.push(t)); }
   function addCalcs(list) { list.forEach(c => CALCS.push(c)); }
 
-  const Core = { fmt, fq, evaluate, compile, CalcError, fmtEng, toFraction, fmtFrac, fracParts, natural, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
+  const Core = { fmt, fq, evaluate, compile, tokenize, CalcError, fmtEng, toFraction, fmtFrac, fracParts, natural, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);

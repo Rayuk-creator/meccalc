@@ -126,5 +126,28 @@ is('nat quadrato', C.natural('2⌟3²'), NF('2', '3²')); is('nat somma', C.natu
 is('nat vuoto', C.natural('2⌟'), NF('2', '<span class="ph"></span>')); is('nat senza frazioni', C.natural('2+3'), '2+3');
 is('nat escape', C.natural('<b>'), '&lt;b&gt;');
 
+// --- equazioni fratte ---
+const frR = (src, o) => N.fractional(src, o || {});
+const txt = (r, l) => (r.res.find(x => x.l === l) || {}).text;
+r = frR('x/(x−1) + 1/(x+1) = 2/(x²−1)');
+is('fr1 sol', r.roots.join(), '-3'); is('fr1 CE', txt(r, 'Condizioni di esistenza'), 'x ≠ −1 ;  x ≠ 1'); has('fr1 scomp', r, 'x² − 1 = (x + 1)·(x − 1)');
+has('fr1 mcm', r, 'm.c.m. = (x + 1)·(x − 1)'); has('fr1 intera', r, 'equazione intera x² + 2x − 3 = 0'); has('fr1 scartata', r, 'x = 1  → NON accettabile');
+r = frR('x/(x−2) − 2/(x+2) = 8/(x²−4)'); is('fr2 impossibile', r.roots.length, 0); is('fr2 testo', txt(r, 'Risultato'), 'Equazione impossibile (le soluzioni trovate non rispettano le C.E.)');
+r = frR('(x+1)/(x−2) = 3'); is('fr3 7/2', r.roots.join(), '3.5'); is('fr3 frazione', r.res[1].text, '7/2 = 3,5');
+r = frR('1/(2x) + 1/(3x−3) = 1'); is('fr4 sol', r.roots.map(x => x.toFixed(12)).join(), '0.333333333333,1.500000000000'); has('fr4 mcm', r, 'm.c.m. = 6·x·(x − 1)'); has('fr4 intera', r, '6x² − 11x + 3 = 0');
+r = frR('x/(x−1) = 1/(x−1)'); is('fr5', r.roots.length, 0); has('fr5 scartata', r, 'NON accettabile');
+r = frR('1/(x−2) + 1/(x−2) = 2/(x−2)'); is('fr6 indeterminata', txt(r, 'Risultato'), 'Indeterminata: ogni x con x ≠ 2');
+r = frR('x/(x−3) = (2x−3)/(x²−6x+9)'); has('fr7 quadrato', r, '= (x − 3)²'); has('fr7 mcm', r, 'm.c.m. = (x − 3)²'); eq('fr7 x1', r.roots[0], (5 - Math.sqrt(13)) / 2); eq('fr7 x2', r.roots[1], (5 + Math.sqrt(13)) / 2);
+r = frR('1/(1+1/x) = 2'); is('fr8 annidata', r.roots.join(), '-2'); is('fr8 CE', txt(r, 'Condizioni di esistenza'), 'x ≠ −1 ;  x ≠ 0');
+r = frR('1/(x²+1) = 1/2'); is('fr9 nessuna CE', txt(r, 'Condizioni di esistenza'), 'nessuna'); is('fr9 sol', r.roots.join(), '-1,1');
+r = frR('1/(x^4-5x^2+4) = 1/4'); is('fr10 grado 4', r.roots.length, 3); eq('fr10 √5', r.roots[2], Math.sqrt(5)); is('fr10 CE', txt(r, 'Condizioni di esistenza'), 'x ≠ −2 ;  x ≠ −1 ;  x ≠ 1 ;  x ≠ 2');
+r = frR('x^(−1) = 4'); is('fr11 esponente negativo', r.roots.join(), '0.25');
+r = frR('2⌟x = 1'); is('fr12 tasto frazione', r.roots.join(), '2');
+r = frR('A/x = 2', { vars: { A: 6 } }); is('fr13 memoria', r.roots.join(), '3');
+r = frR('(2x−1)/(4x²−1) = 1/3'); is('fr14 CE frazioni', txt(r, 'Condizioni di esistenza'), 'x ≠ −1/2 ;  x ≠ 1/2'); is('fr14 sol', r.roots.join(), '1');
+r = frR('2x + 1 = 5'); is('fr15 intera', r.roots.join(), '2'); has('fr15 nessun den', r, 'l’equazione è intera');
+err('fr sin(x)', () => frR('sin(x)/x = 1')); err('fr x^x', () => frR('x^x = 2')); err('fr senza x', () => frR('5 = 3')); err('fr div 0', () => frR('1/0 = x'));
+err('fr esponente non intero', () => frR('x^0.5 = 2')); err('fr vuota', () => frR(''));
+
 console.log('Risultati: ' + ok + ' superati, ' + fail + ' falliti');
 if (fail) process.exitCode = 1;
