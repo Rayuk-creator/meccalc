@@ -63,7 +63,12 @@
     let s = String(src).replace(/[’']/g, '′').replace(/[”"]/g, '″');
     s = dmsToDeg(s);
     s = s.replace(/×|·/g, '*').replace(/÷|:/g, '/').replace(/−/g, '-')
-      .replace(/π/g, ' pi ').replace(/⁻¹/g, '^(-1)').replace(/²/g, '^2').replace(/³/g, '^3');
+      .replace(/π/g, ' pi ')
+      // esponenti in apice: x⁴ → x^4, x⁻¹ → x^(-1)
+      .replace(/(⁻?)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (all, neg, d) => {
+        const n = d.split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)).join('');
+        return neg ? '^(-' + n + ')' : '^' + n;
+      });
     const t = [];
     let i = 0;
     while (i < s.length) {
@@ -144,7 +149,7 @@
     const ans = typeof opts.ans === 'number' ? opts.ans : 0;
     const vars = opts.vars || {};
     const out = opts.out || {};
-    const tk = tokenize(src);
+    const tk = opts.tokens || tokenize(src);
     if (!tk.length) throw new CalcError('Espressione vuota');
     let p = 0;
     const peek = () => tk[p];
@@ -323,6 +328,17 @@
     if (p < tk.length) throw new CalcError('Simbolo inatteso: «' + (tk[p].t === 'num' ? tk[p].v : tk[p].t === 'var' || tk[p].t === 'id' ? tk[p].v : tk[p].t) + '»');
     if (!isFinite(v)) throw new CalcError('Risultato troppo grande');
     return v;
+  }
+
+  // espressione tradotta una volta sola, da calcolare molte volte (grafici, tabelle)
+  function compile(src, opts) {
+    const tokens = tokenize(src);
+    if (!tokens.length) throw new CalcError('Espressione vuota');
+    return x => {
+      const o = Object.assign({}, opts || {}, { tokens: tokens });
+      o.vars = Object.assign({}, (opts && opts.vars) || {}, { X: x });
+      return evaluate(null, o);
+    };
   }
 
   /* ======================= FORMATI DEL RISULTATO ======================= */
@@ -1053,7 +1069,7 @@
   function addTopics(list) { list.forEach(t => TOPICS.push(t)); }
   function addCalcs(list) { list.forEach(c => CALCS.push(c)); }
 
-  const Core = { fmt, fq, evaluate, CalcError, fmtEng, toFraction, fmtFrac, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
+  const Core = { fmt, fq, evaluate, compile, CalcError, fmtEng, toFraction, fmtFrac, fmtDMS, VARS, UNITS, ALT, unitFactor, toBase, fromBase, formulaCalc, addTopics, addCalcs, verdict, SHAPES, section, BEAMS, beam, MATERIALS, TOPICS, CALCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);

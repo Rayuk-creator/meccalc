@@ -547,12 +547,12 @@
       b.appendChild(el('span', 'rl', x.l));
       const main = el('span', 'rv');
       main.appendChild(el('b', '', x.sym + ' = '));
-      main.appendChild(document.createTextNode(C.fq(x.val, x.q)));
+      main.appendChild(document.createTextNode(C.fq(x.val, x.q, x.sig)));
       b.appendChild(main);
       const alts = (C.ALT[x.q] || []).map(([u, f, off]) => C.fmt((x.val - (off || 0)) / f) + ' ' + u);
       if (alts.length) b.appendChild(el('span', 'ra', '= ' + alts.join(' = ')));
       b.title = 'Tocca per usare il valore nella calcolatrice (ANS)';
-      b.addEventListener('click', () => { state.ans = x.val; store.set('ans', x.val); toast(x.sym + ' messo in ANS (' + C.fq(x.val, x.q) + ')'); });
+      b.addEventListener('click', () => { state.ans = x.val; store.set('ans', x.val); toast(x.sym + ' messo in ANS (' + C.fq(x.val, x.q, x.sig) + ')'); });
       res.appendChild(b);
     });
     out.appendChild(res);
@@ -589,7 +589,7 @@
     }
     const det = el('details', 'steps'); det.open = true;
     const area = calc ? (C.TOPICS.filter(t => t.id === calc.topic)[0] || {}).area : '';
-    det.appendChild(el('summary', '', area === 'Resistenza dei materiali' || area === 'Organi di macchine' ? 'Passaggi (unità: N, mm, MPa = N/mm²)' : 'Passaggi (unità del Sistema Internazionale salvo indicazione)'));
+    det.appendChild(el('summary', '', calc && calc.stepsTitle ? calc.stepsTitle : area === 'Resistenza dei materiali' || area === 'Organi di macchine' ? 'Passaggi (unità: N, mm, MPa = N/mm²)' : 'Passaggi (unità del Sistema Internazionale salvo indicazione)'));
     const ol = el('ol');
     r.steps.forEach(s => { if (s) ol.appendChild(el('li', '', s)); });
     det.appendChild(ol);
@@ -670,6 +670,464 @@
     diagram(b.Mx, 330, 450, state.mDown ? 'Momento flettente Mf (positivo verso il basso, lato delle fibre tese)' : 'Momento flettente Mf (positivo verso l’alto)', 'moment', state.mDown);
     return svg;
   }
+
+  /* ======================= EQUAZIONI · FUNZIONI E GRAFICI ======================= */
+  const N = window.Num;
+  const angleUpd = [];
+  function showMode(m) {
+    document.querySelectorAll('.mode').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+    ['calc', 'eq', 'fn'].forEach(k => { $('#mode-' + k).hidden = k !== m; });
+    store.set('cmode', m);
+    angleUpd.forEach(u => u());
+    if (m === 'fn') fnPanel.show();
+  }
+  document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => showMode(b.dataset.mode)));
+  const evo = () => ({ angle: state.angle, vars: state.vars, ans: state.ans });
+  // pulsante DEG/RAD, lo stesso stato della calcolatrice
+  function angleChip(onChange) {
+    const b = el('button', 'btn anglechip'); b.type = 'button';
+    const upd = () => { b.textContent = 'Angoli in ' + (state.angle === 'deg' ? 'gradi (DEG)' : 'radianti (RAD)'); };
+    upd(); angleUpd.push(upd);
+    b.addEventListener('click', () => { state.angle = state.angle === 'deg' ? 'rad' : 'deg'; store.set('angle', state.angle); updateMode(); afterEdit(); upd(); if (onChange) onChange(); });
+    return b;
+  }
+  function textIn(ph, val, cls) {
+    const i = el('input', 'num' + (cls ? ' ' + cls : ''));
+    i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'off');
+    i.placeholder = ph; i.value = val || '';
+    return i;
+  }
+  // valore di un campo: accetta espressioni (2/3, √2 = sqrt(2), pi, memorie A, B…)
+  function valOf(input, name, optional) {
+    const t = input.value.trim();
+    if (!t) { if (optional) return undefined; throw new C.CalcError('Manca ' + name); }
+    try { return C.evaluate(t, evo()); } catch (e) { throw new C.CalcError(name + ': ' + e.message); }
+  }
+  const short = v => String(Number(v.toPrecision(6))).replace('e+', 'E').replace('e', 'E').replace('.', ',').replace('-', '−');
+  function showError(out, e) {
+    out.appendChild(el('p', 'error', e instanceof C.CalcError ? e.message : 'Errore: ' + e.message));
+    if (!(e instanceof C.CalcError)) console.error(e);
+  }
+
+  /* ---------- Equazioni ---------- */
+  (function eqPanel() {
+    const box = $('#mode-eq');
+    const TYPES = {
+      q2: { label: 'Equazione di 2° grado', formula: 'a·x² + b·x + c = 0', coefs: ['a', 'b', 'c'], ex: ['1', '−5', '6'] },
+      q3: { label: 'Equazione di 3° grado', formula: 'a·x³ + b·x² + c·x + d = 0', coefs: ['a', 'b', 'c', 'd'], ex: ['2', '−3', '−11', '6'] },
+      s2: { label: 'Sistema di 2 equazioni (x, y)', formula: 'a₁·x + b₁·y = c₁\na₂·x + b₂·y = c₂', n: 2, ex: [['2', '3', '8'], ['1', '−1', '−1']] },
+      s3: { label: 'Sistema di 3 equazioni (x, y, z)', formula: 'a₁·x + b₁·y + c₁·z = d₁\na₂·x + b₂·y + c₂·z = d₂\na₃·x + b₃·y + c₃·z = d₃', n: 3, ex: [['1', '1', '1', '6'], ['2', '−1', '3', '9'], ['1', '2', '−1', '2']] },
+      any: { label: 'Equazione qualsiasi (risolvi X)', formula: 'primo membro = secondo membro, con l’incognita X', ex: { eq: 'X³ − 2X = 5', g: '1', from: '', to: '' } },
+    };
+    let type = store.get('eqType', 'q2');
+    const sel = el('select', 'sel');
+    Object.keys(TYPES).forEach(k => { const o = el('option', '', TYPES[k].label); o.value = k; sel.appendChild(o); });
+    const head = el('div', 'phead');
+    head.appendChild(el('h2', '', 'Equazioni e sistemi'));
+    const tools = el('div', 'ptools');
+    const bEx = el('button', 'btn ghost', 'Esempio'); bEx.type = 'button';
+    const bCl = el('button', 'btn ghost', 'Pulisci'); bCl.type = 'button';
+    tools.append(bEx, bCl); head.appendChild(tools);
+    const fbox = el('div', 'formula');
+    const form = el('div', 'form');
+    const bGo = el('button', 'btn go', 'Risolvi'); bGo.type = 'button';
+    const out = el('div', 'out');
+    box.append(head, sel, fbox, form, bGo, out);
+    let fields = [];
+
+    function build() {
+      sel.value = type; store.set('eqType', type);
+      const T = TYPES[type];
+      fbox.innerHTML = ''; T.formula.split('\n').forEach(l => fbox.appendChild(el('div', '', l)));
+      form.innerHTML = ''; out.innerHTML = ''; fields = [];
+      const saved = store.get('eq:' + type, null);
+      if (T.coefs) {
+        const g = el('div', 'coefs');
+        T.coefs.forEach((c, i) => {
+          const d = el('label', 'dim');
+          d.appendChild(el('span', 'dlab', 'Coefficiente ' + c));
+          const inp = textIn(c, saved ? saved[i] : '');
+          d.appendChild(inp); g.appendChild(d); fields.push(inp);
+        });
+        form.appendChild(g);
+        form.appendChild(el('p', 'hint', 'Scrivi 0 per i termini che mancano. Nei campi puoi scrivere anche frazioni ed espressioni (2/3, sqrt(2), pi, le memorie A, B…).'));
+      } else if (T.n) {
+        const names = T.n === 2 ? ['x', 'y'] : ['x', 'y', 'z'];
+        const g = el('div', 'sysgrid'); g.style.gridTemplateColumns = 'repeat(' + (T.n + 1) + ', minmax(0, 1fr))';
+        names.forEach(nm => g.appendChild(el('div', 'syshead', 'coeff. di ' + nm)));
+        g.appendChild(el('div', 'syshead', '= termine noto'));
+        const letters = T.n === 2 ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd'];
+        for (let r = 0; r < T.n; r++) {
+          for (let c = 0; c <= T.n; c++) {
+            const inp = textIn(letters[c] + '₁₂₃'[r], saved ? saved[r * (T.n + 1) + c] : '');
+            g.appendChild(inp); fields.push(inp);
+          }
+        }
+        form.appendChild(g);
+        form.appendChild(el('p', 'hint', 'Una riga per equazione. Se un’incognita manca in un’equazione, scrivi 0.'));
+      } else {
+        const s = saved || {};
+        const d = el('label', 'row'); d.appendChild(el('span', 'lab', 'Equazione (incognita X)'));
+        const eq = textIn('es. X³ − 2X = 5', s.eq, 'txtin'); d.appendChild(eq); form.appendChild(d);
+        form.appendChild(el('p', 'hint', 'Scrivi X per l’incognita (va bene anche x minuscola). Potenze con ^ (X^3), radice con sqrt( ), π con pi, seno con sin( ). Senza «=» si cerca dove l’espressione vale 0.'));
+        const mode = el('div', 'radios');
+        const mk = (val, txt) => { const l = el('label', 'radio'); const r = el('input'); r.type = 'radio'; r.name = 'solvemode'; r.value = val; l.append(r, document.createTextNode(' ' + txt)); mode.appendChild(l); return r; };
+        const rNear = mk('near', 'Una soluzione, vicino a un valore'), rAll = mk('all', 'Tutte le soluzioni in un intervallo');
+        form.appendChild(mode);
+        const near = el('div', 'dims');
+        const dg = el('label', 'dim'); dg.appendChild(el('span', 'dlab', 'Valore di partenza')); const gIn = textIn('0', s.g); dg.appendChild(gIn); near.appendChild(dg);
+        const range = el('div', 'dims');
+        const d1 = el('label', 'dim'); d1.appendChild(el('span', 'dlab', 'Da X =')); const fromIn = textIn('es. −10', s.from); d1.appendChild(fromIn);
+        const d2 = el('label', 'dim'); d2.appendChild(el('span', 'dlab', 'a X =')); const toIn = textIn('es. 10', s.to); d2.appendChild(toIn);
+        range.append(d1, d2);
+        form.append(near, range);
+        const upd = () => { near.hidden = rAll.checked; range.hidden = !rAll.checked; };
+        (s.mode === 'all' ? rAll : rNear).checked = true; upd();
+        rNear.addEventListener('change', upd); rAll.addEventListener('change', upd);
+        form.appendChild(angleChip());
+        fields = { eq: eq, g: gIn, from: fromIn, to: toIn, rAll: rAll };
+      }
+    }
+    function save() {
+      if (Array.isArray(fields)) store.set('eq:' + type, fields.map(i => i.value));
+      else store.set('eq:' + type, { eq: fields.eq.value, g: fields.g.value, from: fields.from.value, to: fields.to.value, mode: fields.rAll.checked ? 'all' : 'near' });
+    }
+    function solve() {
+      save();
+      out.innerHTML = '';
+      try {
+        const T = TYPES[type];
+        let r;
+        if (T.coefs) {
+          const v = fields.map((i, k) => valOf(i, 'il coefficiente ' + T.coefs[k]));
+          r = type === 'q2' ? N.quadratic(v[0], v[1], v[2]) : N.cubic(v[0], v[1], v[2], v[3]);
+        } else if (T.n) {
+          const n = T.n, A = [], B = [];
+          for (let i = 0; i < n; i++) {
+            A.push([]);
+            for (let c = 0; c <= n; c++) {
+              const v = valOf(fields[i * (n + 1) + c], 'il valore di riga ' + (i + 1) + ', colonna ' + (c + 1));
+              if (c < n) A[i].push(v); else B.push(v);
+            }
+          }
+          r = N.system(A, B);
+        } else {
+          const o = evo();
+          if (fields.rAll.checked) { o.from = valOf(fields.from, '«da X»'); o.to = valOf(fields.to, '«a X»'); }
+          else o.guess = valOf(fields.g, 'il valore di partenza', true);
+          r = N.solve(fields.eq.value, o);
+          if (r.roots.length === 1) { state.vars.X = r.roots[0]; store.set('vars', state.vars); r.steps.push('La soluzione è salvata nella memoria X'); }
+        }
+        renderResult(out, r, { stepsTitle: 'Passaggi' });
+      } catch (e) { showError(out, e); }
+    }
+    sel.addEventListener('change', () => { save(); type = sel.value; build(); });
+    bGo.addEventListener('click', solve);
+    form.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); solve(); } });
+    bEx.addEventListener('click', () => {
+      const ex = TYPES[type].ex;
+      if (Array.isArray(fields)) { const flat = [].concat.apply([], ex); fields.forEach((i, k) => { i.value = flat[k]; }); }
+      else { fields.eq.value = ex.eq; fields.g.value = ex.g; fields.from.value = '−10'; fields.to.value = '10'; }
+      solve();
+    });
+    bCl.addEventListener('click', () => {
+      if (Array.isArray(fields)) fields.forEach(i => { i.value = ''; }); else ['eq', 'g', 'from', 'to'].forEach(k => { fields[k].value = ''; });
+      save(); out.innerHTML = '';
+    });
+    build();
+  })();
+
+  /* ---------- Funzioni e grafici ---------- */
+  const fnPanel = (function () {
+    const box = $('#mode-fn');
+    const s0 = store.get('fn', { f: 'x³ − 3x', g: 'x + 1', a: '−3', b: '3' });
+    const head = el('div', 'phead');
+    head.appendChild(el('h2', '', 'Funzioni e grafici'));
+    const tools = el('div', 'ptools');
+    const bEx = el('button', 'btn ghost', 'Esempio'); bEx.type = 'button';
+    tools.append(bEx); head.appendChild(tools);
+    const form = el('div', 'form');
+    const rowF = el('label', 'row'); rowF.appendChild(el('span', 'lab fcol', 'f(x) ='));
+    const fIn = textIn('es. x³ − 3x', s0.f, 'txtin'); rowF.appendChild(fIn);
+    const rowG = el('label', 'row'); rowG.appendChild(el('span', 'lab gcol', 'g(x) =   (facoltativa: seconda funzione da confrontare)'));
+    const gIn = textIn('es. x + 1', s0.g, 'txtin'); rowG.appendChild(gIn);
+    const rng = el('div', 'dims');
+    const d1 = el('label', 'dim'); d1.appendChild(el('span', 'dlab', 'x da')); const aIn = textIn('−5', s0.a); d1.appendChild(aIn);
+    const d2 = el('label', 'dim'); d2.appendChild(el('span', 'dlab', 'x a')); const bIn = textIn('5', s0.b); d2.appendChild(bIn);
+    rng.append(d1, d2);
+    const hint = el('p', 'hint', 'Scrivi x per la variabile. Potenze con ^ o ² ³ (x^4), radice con sqrt( ), π con pi, e con e, seno con sin( ), logaritmi con ln( ) e log( ), valore assoluto con abs( ).');
+    const bGo = el('button', 'btn go', 'Disegna e analizza'); bGo.type = 'button';
+    form.append(rowF, rowG, rng, hint, angleChip(() => draw(true)), bGo);
+    const gwrap = el('div', 'graph');
+    const canvas = el('canvas'); gwrap.appendChild(canvas);
+    const gbar = el('div', 'gbar');
+    const mkb = (t, title) => { const b = el('button', 'btn', t); b.type = 'button'; b.title = title; gbar.appendChild(b); return b; };
+    const bOut = mkb('−', 'Allontana'), bIn2 = mkb('+', 'Avvicina'), bFit = mkb('Adatta', 'Adatta l’altezza alla funzione');
+    const readout = el('div', 'readout', 'Tocca il grafico per leggere i valori; trascina per spostarlo.');
+    gbar.appendChild(readout);
+    const msg = el('div', 'out');
+    const ana = el('div', 'analysis');
+    // tabella
+    const tbox = el('details', 'steps tablebox');
+    tbox.appendChild(el('summary', '', 'Tabella dei valori'));
+    const trow = el('div', 'dims');
+    const mkd = (lab) => { const d = el('label', 'dim'); d.appendChild(el('span', 'dlab', lab)); const i = textIn(''); d.appendChild(i); trow.appendChild(d); return i; };
+    const tA = mkd('x iniziale'), tB = mkd('x finale'), tS = mkd('passo');
+    const bTab = el('button', 'btn go', 'Crea la tabella'); bTab.type = 'button';
+    const tout = el('div', 'out');
+    tbox.append(trow, bTab, tout);
+    box.append(head, form, gwrap, gbar, msg, ana, tbox);
+
+    let F = null, G = null, view = null, marks = [], traceX = null, W = 0, H = 0, inited = false;
+    const ctx = canvas.getContext('2d');
+    const safe = fn => x => { try { const y = fn(x); return isFinite(y) ? y : NaN; } catch (e) { return NaN; } };
+
+    function niceStep(range) {
+      const raw = range / 8, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+      return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+    }
+    const PX = x => (x - view.x0) / (view.x1 - view.x0) * W;
+    const PY = y => H - (y - view.y0) / (view.y1 - view.y0) * H;
+    const UX = px => view.x0 + px / W * (view.x1 - view.x0);
+    const UY = py => view.y0 + (H - py) / H * (view.y1 - view.y0);
+
+    function resize() {
+      const w = gwrap.clientWidth;
+      if (!w) return;
+      const h = Math.round(Math.min(Math.max(w * 0.7, 260), 560));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.style.height = h + 'px';
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      W = w; H = h;
+      paint();
+    }
+    function curve(fn, color) {
+      const s = safe(fn), n = Math.max(400, Math.round(W * 2));
+      ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.beginPath();
+      let pen = false, prev = 0;
+      for (let i = 0; i <= n; i++) {
+        const x = view.x0 + (view.x1 - view.x0) * i / n, y = s(x);
+        if (isNaN(y)) { pen = false; continue; }
+        const py = Math.max(-5 * H, Math.min(6 * H, PY(y))), px = PX(x);
+        if (pen && Math.abs(py - prev) < 2 * H) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        pen = true; prev = py;
+      }
+      ctx.stroke();
+    }
+    function paint() {
+      if (!view || !W) return;
+      ctx.fillStyle = '#121820'; ctx.fillRect(0, 0, W, H);
+      ctx.font = '11px system-ui, sans-serif';
+      const sx = niceStep(view.x1 - view.x0), sy = niceStep(view.y1 - view.y0);
+      const lab = (v, st) => C.fmt(Math.abs(v) < st * 1e-9 ? 0 : v, 6);
+      ctx.lineWidth = 1; ctx.strokeStyle = '#1f2a36';
+      ctx.beginPath();
+      for (let x = Math.ceil(view.x0 / sx) * sx; x <= view.x1; x += sx) { const p = Math.round(PX(x)) + .5; ctx.moveTo(p, 0); ctx.lineTo(p, H); }
+      for (let y = Math.ceil(view.y0 / sy) * sy; y <= view.y1; y += sy) { const p = Math.round(PY(y)) + .5; ctx.moveTo(0, p); ctx.lineTo(W, p); }
+      ctx.stroke();
+      // assi
+      const ax = Math.min(Math.max(PY(0), 0), H), ay = Math.min(Math.max(PX(0), 0), W);
+      ctx.strokeStyle = '#6b7d90'; ctx.lineWidth = 1.3; ctx.beginPath();
+      if (view.y0 <= 0 && view.y1 >= 0) { ctx.moveTo(0, Math.round(ax) + .5); ctx.lineTo(W, Math.round(ax) + .5); }
+      if (view.x0 <= 0 && view.x1 >= 0) { ctx.moveTo(Math.round(ay) + .5, 0); ctx.lineTo(Math.round(ay) + .5, H); }
+      ctx.stroke();
+      // numeri sugli assi (restano visibili anche se l'asse è fuori dal riquadro)
+      ctx.fillStyle = '#8b9aab';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      const ty = Math.min(Math.max(ax + 3, 2), H - 14);
+      for (let x = Math.ceil(view.x0 / sx) * sx; x <= view.x1; x += sx) {
+        if (Math.abs(x) < sx * 1e-9) continue;
+        const p = PX(x); if (p < 12 || p > W - 12) continue;
+        ctx.fillText(lab(x, sx), p, ty);
+      }
+      ctx.textBaseline = 'middle';
+      const rightSide = ay > W - 50;
+      ctx.textAlign = rightSide ? 'right' : 'left';
+      const tx = rightSide ? Math.min(ay - 4, W - 2) : Math.max(ay + 4, 2);
+      for (let y = Math.ceil(view.y0 / sy) * sy; y <= view.y1; y += sy) {
+        if (Math.abs(y) < sy * 1e-9) continue;
+        const p = PY(y); if (p < 8 || p > H - 8) continue;
+        ctx.fillText(lab(y, sy), tx, p);
+      }
+      if (F) curve(F, '#f2a23a');
+      if (G) curve(G, '#4fa3d9');
+      // punti notevoli
+      marks.forEach(m => {
+        const px = PX(m.x), py = PY(m.y);
+        if (px < -5 || px > W + 5 || py < -5 || py > H + 5) return;
+        ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI);
+        ctx.fillStyle = m.fill; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#0f141a'; ctx.stroke();
+      });
+      // lettura dei valori
+      if (traceX !== null && traceX >= view.x0 && traceX <= view.x1) {
+        const px = PX(traceX);
+        ctx.strokeStyle = 'rgba(230,237,243,.45)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke(); ctx.setLineDash([]);
+        [[F, '#f2a23a'], [G, '#4fa3d9']].forEach(([fn, col]) => {
+          if (!fn) return;
+          const y = safe(fn)(traceX); if (isNaN(y)) return;
+          ctx.beginPath(); ctx.arc(px, PY(y), 5.5, 0, 2 * Math.PI); ctx.fillStyle = col; ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+        });
+      }
+    }
+    function setTrace(x) {
+      traceX = x;
+      const parts = ['x = ' + C.fmt(x, 7)];
+      const v = fn => { const y = safe(fn)(x); return isNaN(y) ? 'non definita' : C.fmt(y, 7); };
+      if (F) parts.push('f(x) = ' + v(F));
+      if (G) parts.push('g(x) = ' + v(G));
+      readout.textContent = parts.join('    ');
+      paint();
+    }
+    function syncInputs() { aIn.value = short(view.x0); bIn.value = short(view.x1); saveFn(); }
+    function saveFn() { store.set('fn', { f: fIn.value, g: gIn.value, a: aIn.value, b: bIn.value }); }
+
+    let anaTimer = null;
+    function scheduleAnalysis() { clearTimeout(anaTimer); anaTimer = setTimeout(analyze, 250); }
+    function analyze() {
+      ana.innerHTML = ''; marks = [];
+      if (!F) return;
+      let r;
+      try { r = N.analyze(fIn.value, gIn.value.trim() || null, view.x0, view.x1, evo()); } catch (e) { showError(ana, e); return; }
+      const fx = (x, kind) => C.fmt(x, kind === 'tangente' ? 7 : 9);
+      const fy = y => C.fmt(y, 9);
+      const block = (title, cls, items, empty) => {
+        const b = el('div', 'anrow');
+        b.appendChild(el('span', 'antitle ' + cls, title));
+        const chips = el('div', 'chips');
+        if (!items.length) chips.appendChild(el('span', 'anempty', empty || 'nessuno'));
+        items.forEach(it => {
+          const c = el('button', 'chip anchip', it.text); c.type = 'button';
+          c.addEventListener('click', () => { setTrace(it.x); state.ans = it.ans; store.set('ans', it.ans); toast(it.text + ' — valore messo in ANS'); });
+          chips.appendChild(c);
+        });
+        b.appendChild(chips); ana.appendChild(b);
+      };
+      const one = (name, cls, zeros, ext, y0, color) => {
+        block('Zeri di ' + name + ' (' + name + ' = 0)', cls, zeros.map(z => ({ x: z.x, ans: z.x, text: 'x = ' + fx(z.x, z.kind) + (z.kind === 'tangente' ? ' (tangente)' : '') })));
+        block('Massimi relativi di ' + name, cls, ext.filter(e => e.kind === 'max').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
+        block('Minimi relativi di ' + name, cls, ext.filter(e => e.kind === 'min').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
+        block('Intersezione di ' + name + ' con l’asse y', cls, isFinite(y0) && view.x0 <= 0 && view.x1 >= 0 ? [{ x: 0, ans: y0, text: name + '(0) = ' + fy(y0) }] : [], isFinite(y0) ? 'x = 0 è fuori dall’intervallo' : name + '(0) non è definita');
+        zeros.forEach(z => marks.push({ x: z.x, y: 0, fill: color }));
+        ext.forEach(e => marks.push({ x: e.x, y: e.y, fill: color }));
+      };
+      one('f', 'fcol', r.zerosF, r.extF, r.y0F, '#f2a23a');
+      if (G) {
+        one('g', 'gcol', r.zerosG, r.extG, r.y0G, '#4fa3d9');
+        block('Intersezioni tra f e g (f = g)', 'icol', r.inter.map(p => ({ x: p.x, ans: p.x, text: '(' + fx(p.x, p.kind) + ' ; ' + fy(p.y) + ')' })));
+        r.inter.forEach(p => marks.push({ x: p.x, y: p.y, fill: '#e6edf3' }));
+      }
+      ana.appendChild(el('p', 'hint', 'Punti cercati per x da ' + C.fmt(view.x0, 6) + ' a ' + C.fmt(view.x1, 6) + ' (la parte visibile del grafico): sposta o allarga il grafico per cercarne altri. Tocca un punto per vederlo sul grafico e metterlo in ANS. I punti proprio sul bordo dell’intervallo non sono considerati.'));
+      paint();
+    }
+
+    function draw(keepView) {
+      msg.innerHTML = '';
+      saveFn();
+      try {
+        if (!fIn.value.trim()) throw new C.CalcError('Scrivi la funzione f(x)');
+        F = C.compile(fIn.value, evo());
+        G = gIn.value.trim() ? C.compile(gIn.value, evo()) : null;
+        // controllo di scrittura su qualche punto
+        [F, G].forEach((fn, k) => {
+          if (!fn) return;
+          let okPts = 0, lastErr = null;
+          [0.37, -1.3, 2.9, 7.1, -5.3].forEach(x => { try { if (isFinite(fn(x))) okPts++; } catch (e) { lastErr = e; } });
+          if (!okPts && lastErr && !/memoria|Radice|ln|log|Divisione|non definita|argomento/.test(lastErr.message)) throw new C.CalcError((k ? 'g(x)' : 'f(x)') + ': ' + lastErr.message);
+        });
+        const a = valOf(aIn, '«x da»'), b = valOf(bIn, '«x a»');
+        if (!(b > a)) throw new C.CalcError('«x a» deve essere maggiore di «x da»');
+        if (!keepView || !view || view.x0 !== a || view.x1 !== b) {
+          const yr = N.autoRange([F, G].filter(Boolean), a, b);
+          view = { x0: a, x1: b, y0: yr[0], y1: yr[1] };
+        }
+        if (!tA.value) { tA.value = short(a); tB.value = short(b); tS.value = short((b - a) / 10); }
+        traceX = null;
+        readout.textContent = 'Tocca il grafico per leggere i valori; trascina per spostarlo.';
+        resize();
+        analyze();
+      } catch (e) { F = G = null; marks = []; ana.innerHTML = ''; showError(msg, e); paint(); }
+    }
+    function zoom(factor, cx, cy) {
+      if (!view) return;
+      cx = cx === undefined ? (view.x0 + view.x1) / 2 : cx; cy = cy === undefined ? (view.y0 + view.y1) / 2 : cy;
+      view = { x0: cx - (cx - view.x0) * factor, x1: cx + (view.x1 - cx) * factor, y0: cy - (cy - view.y0) * factor, y1: cy + (view.y1 - cy) * factor };
+      syncInputs(); paint(); scheduleAnalysis();
+    }
+    bOut.addEventListener('click', () => zoom(1.5));
+    bIn2.addEventListener('click', () => zoom(1 / 1.5));
+    bFit.addEventListener('click', () => { if (!view || !F) return; const yr = N.autoRange([F, G].filter(Boolean), view.x0, view.x1); view.y0 = yr[0]; view.y1 = yr[1]; paint(); });
+    bGo.addEventListener('click', () => draw(false));
+    form.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); draw(false); } });
+    bEx.addEventListener('click', () => {
+      fIn.value = 'x³ − 3x'; gIn.value = 'x + 1'; aIn.value = '−3'; bIn.value = '3';
+      tA.value = ''; draw(false);
+    });
+
+    // trascinamento (sposta), due dita (zoom), tocco (legge i valori), rotella (zoom)
+    const ptrs = new Map();
+    let drag = null, pinch = null;
+    const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    canvas.addEventListener('pointerdown', e => {
+      if (!view) return;
+      canvas.setPointerCapture(e.pointerId);
+      ptrs.set(e.pointerId, pos(e));
+      if (ptrs.size === 1) drag = { start: pos(e), view: Object.assign({}, view), moved: false };
+      else if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; pinch = Math.hypot(p.x - q.x, p.y - q.y); drag = null; }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!view) return;
+      const p = pos(e);
+      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, p);
+      if (ptrs.size === 2 && pinch) {
+        const [a, b] = [...ptrs.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > 10) { zoom(pinch / d, UX((a.x + b.x) / 2), UY((a.y + b.y) / 2)); pinch = d; }
+        return;
+      }
+      if (drag) {
+        const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+        drag.moved = true;
+        const kx = (drag.view.x1 - drag.view.x0) / W, ky = (drag.view.y1 - drag.view.y0) / H;
+        view = { x0: drag.view.x0 - dx * kx, x1: drag.view.x1 - dx * kx, y0: drag.view.y0 + dy * ky, y1: drag.view.y1 + dy * ky };
+        paint();
+      } else if (e.pointerType === 'mouse') setTrace(UX(p.x));
+    });
+    const up = e => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.delete(e.pointerId);
+      if (ptrs.size < 2) pinch = null;
+      if (drag && !drag.moved && ptrs.size === 0) setTrace(UX(pos(e).x));
+      else if (drag && drag.moved) { syncInputs(); scheduleAnalysis(); }
+      else if (!drag) { syncInputs(); scheduleAnalysis(); }
+      drag = null;
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => { if (!view) return; e.preventDefault(); const p = pos(e); zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, UX(p.x), UY(p.y)); }, { passive: false });
+    window.addEventListener('resize', () => { if (!box.hidden) resize(); });
+
+    bTab.addEventListener('click', () => {
+      tout.innerHTML = '';
+      try {
+        if (!fIn.value.trim()) throw new C.CalcError('Scrivi la funzione f(x)');
+        const t = N.table(fIn.value, gIn.value.trim() || null, valOf(tA, 'x iniziale'), valOf(tB, 'x finale'), valOf(tS, 'il passo'), evo());
+        const wrap = el('div', 'tablewrap'), tb = el('table', 'tbl');
+        const trh = el('tr'); t.head.forEach(h => trh.appendChild(el('th', '', h)));
+        const th = el('thead'); th.appendChild(trh); tb.appendChild(th);
+        const body = el('tbody');
+        t.rows.forEach(r => { const tr = el('tr'); r.forEach(c => tr.appendChild(el('td', '', c))); body.appendChild(tr); });
+        tb.appendChild(body); wrap.appendChild(tb); tout.appendChild(wrap);
+        tout.appendChild(el('p', 'hint', t.rows.length + ' righe'));
+      } catch (e) { showError(tout, e); }
+    });
+
+    return { show() { if (!inited) { inited = true; draw(false); } else resize(); } };
+  })();
+  showMode(store.get('cmode', 'calc'));
 
   /* ======================= INSTALLAZIONE (PWA) ======================= */
   let deferred = null;

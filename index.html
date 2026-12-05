@@ -25,6 +25,12 @@
   <!-- ============ CALCOLATRICE ============ -->
   <section id="view-calc" class="view active">
     <div class="calc">
+      <div class="modes" role="tablist">
+        <button class="mode active" data-mode="calc" type="button">Calcolatrice</button>
+        <button class="mode" data-mode="eq" type="button">Equazioni</button>
+        <button class="mode" data-mode="fn" type="button">Funzioni e grafici</button>
+      </div>
+      <div id="mode-calc" class="mcalc">
       <div class="display">
         <div class="status">
           <span id="angleBadge" class="badge">DEG</span>
@@ -41,6 +47,9 @@
       <div id="varbar" class="varbar" hidden></div>
       <div class="keys" id="keys"></div>
       <p class="tip">SHIFT e poi un tasto: usi la funzione scritta in piccolo sopra il tasto. Tocca «? Guida» per la spiegazione di tutti i tasti.</p>
+      </div>
+      <div id="mode-eq" class="mpanel" hidden></div>
+      <div id="mode-fn" class="mpanel" hidden></div>
     </div>
   </section>
 
@@ -119,14 +128,22 @@
     <p>Un valore scritto con ° è sempre un angolo in gradi: in DEG resta com'è, in RAD viene convertito in radianti, così <code>sin(30°)</code> dà 0,5 in tutte e due le modalità. Allo stesso modo, in RAD il tasto →°′″ converte il risultato da radianti a gradi.</p>
     <p class="hx">Esempio: 12°30′15″ = 12,504166… → SHIFT →°′″ → 12°30′15″.</p>
 
+    <h3>Equazioni e Funzioni e grafici</h3>
+    <ul>
+      <li><b>Equazioni</b> (pulsante in alto): equazioni di 2° e 3° grado, sistemi di 2 e 3 equazioni (regola di Cramer) ed equazioni qualsiasi con incognita X, tutte con i passaggi. La soluzione dell’equazione qualsiasi viene salvata nella memoria X.</li>
+      <li><b>Funzioni e grafici</b>: disegna f(x) e, se vuoi, g(x). Tocca il grafico per leggere i valori, trascinalo per spostarlo, usa − e + (o due dita) per allontanare e avvicinare. Sotto trovi zeri, massimi, minimi e intersezioni, e la tabella dei valori.</li>
+      <li>Nei campi di queste due modalità si scrive con la tastiera del telefono: potenze con ^ (x^4), radice con sqrt( ), π con pi.</li>
+    </ul>
+
     <h3>Rispetto a una calcolatrice scientifica</h3>
-    <p>Ci sono le funzioni di una Casio fx-991 che servono in meccanica. Non ci sono ancora: risoluzione di equazioni e sistemi, statistica e regressione, numeri complessi, matrici, gradi centesimali (GRA).</p>
+    <p>Ci sono le funzioni di una Casio fx-991 che servono in meccanica, più grafici e studio di funzione. Non ci sono ancora: statistica e regressione, numeri complessi, matrici, gradi centesimali (GRA).</p>
   </div>
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
 
 <script src="js/core.js"></script>
+<script src="js/num.js"></script>
 <script src="js/mod/resistenza.js"></script>
 <script src="js/mod/materiali.js"></script>
 <script src="js/mod/meccanica.js"></script>
