@@ -1,5 +1,7 @@
 # MeccaCalc
 
+**▶ Apri l'app: https://rayuk-creator.github.io/meccalc/**
+
 Calcolatrice scientifica con calcoli e formule di meccanica e meccatronica.
 App installabile (PWA), funziona anche senza connessione.
 
