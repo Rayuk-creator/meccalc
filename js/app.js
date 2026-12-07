@@ -1059,17 +1059,44 @@
         });
         b.appendChild(chips); ana.appendChild(b);
       };
-      const one = (name, cls, zeros, ext, y0, color) => {
-        block('Zeri di ' + name + ' (' + name + ' = 0)', cls, zeros.map(z => ({ x: z.x, ans: z.x, text: 'x = ' + fx(z.x, z.kind) + (z.kind === 'tangente' ? ' (tangente)' : '') })));
+      // campo di esistenza, con le condizioni nei dettagli
+      const domRow = (name, cls, src) => {
+        let D;
+        try { D = N.domain(src, Object.assign(evo(), { from: view.x0, to: view.x1 })); } catch (e) { return null; }
+        const b = el('div', 'anrow');
+        b.appendChild(el('span', 'antitle ' + cls, 'Campo di esistenza di ' + name + ' (dove ' + name + '(x) si può calcolare)'));
+        const pre = D.exact ? '' : 'Nel tratto del grafico (x da ' + C.fmt(view.x0, 6) + ' a ' + C.fmt(view.x1, 6) + '): ';
+        b.appendChild(el('div', 'domtxt', pre + D.text));
+        if (D.iv !== D.text) b.appendChild(el('div', 'domiv', 'D = ' + D.iv));
+        const det = el('details', 'domdet');
+        det.appendChild(el('summary', '', 'Condizioni'));
+        const ol = el('ol', 'steps');
+        D.conds.forEach(t => ol.appendChild(el('li', '', t)));
+        det.appendChild(ol); b.appendChild(det);
+        ana.appendChild(b);
+        return D;
+      };
+      const one = (name, cls, zeros, ext, y0, color, src) => {
+        const D = domRow(name, cls, src);
+        // zeri sugli estremi compresi del campo di esistenza (lì f non cambia segno: la ricerca normale non li vede)
+        if (D) {
+          const fn = C.compile(src, evo());
+          D.set.forEach(I => [[I.a, I.ca], [I.b, I.cb]].forEach(([x, closed]) => {
+            if (!closed || !isFinite(x) || x <= view.x0 || x >= view.x1 || zeros.some(z => Math.abs(z.x - x) <= 1e-9 * Math.max(1, Math.abs(x)))) return;
+            try { if (Math.abs(fn(x)) <= 1e-12) zeros.push({ x: x, kind: 'semplice' }); } catch (e) { /* non definita */ }
+          }));
+          zeros.sort((u, v) => u.x - v.x);
+        }
+        block('Intersezioni di ' + name + ' con l’asse x (zeri, ' + name + ' = 0)', cls, zeros.map(z => ({ x: z.x, ans: z.x, text: 'x = ' + fx(z.x, z.kind) + (z.kind === 'tangente' ? ' (tangente)' : '') })));
         block('Massimi relativi di ' + name, cls, ext.filter(e => e.kind === 'max').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
         block('Minimi relativi di ' + name, cls, ext.filter(e => e.kind === 'min').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
-        block('Intersezione di ' + name + ' con l’asse y', cls, isFinite(y0) && view.x0 <= 0 && view.x1 >= 0 ? [{ x: 0, ans: y0, text: name + '(0) = ' + fy(y0) }] : [], isFinite(y0) ? 'x = 0 è fuori dall’intervallo' : name + '(0) non è definita');
+        block('Intersezione di ' + name + ' con l’asse y', cls, isFinite(y0) && view.x0 <= 0 && view.x1 >= 0 ? [{ x: 0, ans: y0, text: '(0 ; ' + fy(y0) + ')   ' + name + '(0) = ' + fy(y0) }] : [], isFinite(y0) ? 'x = 0 è fuori dall’intervallo' : 'nessuna: ' + name + '(0) non è definita' + (D && !D.has(0) ? ' (x = 0 non è nel campo di esistenza)' : ''));
         zeros.forEach(z => marks.push({ x: z.x, y: 0, fill: color }));
         ext.forEach(e => marks.push({ x: e.x, y: e.y, fill: color }));
       };
-      one('f', 'fcol', r.zerosF, r.extF, r.y0F, '#f2a23a');
+      one('f', 'fcol', r.zerosF, r.extF, r.y0F, '#f2a23a', fIn.value);
       if (G) {
-        one('g', 'gcol', r.zerosG, r.extG, r.y0G, '#4fa3d9');
+        one('g', 'gcol', r.zerosG, r.extG, r.y0G, '#4fa3d9', gIn.value);
         block('Intersezioni tra f e g (f = g)', 'icol', r.inter.map(p => ({ x: p.x, ans: p.x, text: '(' + fx(p.x, p.kind) + ' ; ' + fy(p.y) + ')' })));
         r.inter.forEach(p => marks.push({ x: p.x, y: p.y, fill: '#e6edf3' }));
       }

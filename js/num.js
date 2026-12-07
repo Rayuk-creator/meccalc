@@ -448,7 +448,7 @@
 
   // l'espressione diventa una frazione di polinomi {n, d}; dens raccoglie i denominatori con la x
   function ratParse(src, opts) {
-    const tk = C.tokenize(src);
+    const tk = Array.isArray(src) ? src : C.tokenize(src);
     if (!tk.length) throw new CalcError('Membro vuoto');
     let p = 0;
     const peek = () => tk[p], next = () => tk[p++];
@@ -677,6 +677,259 @@
     return { res: res, steps: steps, roots: good };
   }
 
+  /* ======================= CAMPO DI ESISTENZA ======================= */
+  // insiemi come liste ordinate di intervalli {a, b, ca, cb} (ca/cb: estremo compreso)
+  const ALL = () => [{ a: -Infinity, b: Infinity, ca: false, cb: false }];
+  function setNorm(list) {
+    const L = list.filter(I => I.a < I.b || (I.a === I.b && I.ca && I.cb)).sort((u, v) => u.a - v.a || (v.ca - u.ca));
+    const out = [];
+    L.forEach(I => {
+      const P = out[out.length - 1];
+      if (P && (I.a < P.b || (I.a === P.b && (P.cb || I.ca)))) {
+        if (I.b > P.b || (I.b === P.b && I.cb)) { P.b = I.b; P.cb = I.cb; }
+        if (I.a === P.a && I.ca) P.ca = true;
+      } else out.push(Object.assign({}, I));
+    });
+    return out;
+  }
+  function setAnd(A, B) {
+    const out = [];
+    A.forEach(I => B.forEach(J => {
+      let a, ca, b, cb;
+      if (I.a > J.a) { a = I.a; ca = I.ca; } else if (J.a > I.a) { a = J.a; ca = J.ca; } else { a = I.a; ca = I.ca && J.ca; }
+      if (I.b < J.b) { b = I.b; cb = I.cb; } else if (J.b < I.b) { b = J.b; cb = J.cb; } else { b = I.b; cb = I.cb && J.cb; }
+      if (a < b || (a === b && ca && cb)) out.push({ a: a, b: b, ca: ca, cb: cb });
+    }));
+    return setNorm(out);
+  }
+  const without = pts => { // ℝ tolti alcuni punti
+    const P = pts.slice().sort((u, v) => u - v);
+    const out = []; let a = -Infinity;
+    P.forEach(p => { out.push({ a: a, b: p, ca: false, cb: false }); a = p; });
+    out.push({ a: a, b: Infinity, ca: false, cb: false });
+    return setNorm(out);
+  };
+  // segno di n/d: dove è ≥ 0 (strict: > 0)
+  function signSet(R, strict) {
+    const zn = pRoots(R.n).roots.map(r => r.x), zd = pRoots(R.d).roots.map(r => r.x);
+    const crit = zn.concat(zd).sort((u, v) => u - v).filter((x, i, A) => i === 0 || x !== A[i - 1]);
+    if (pDeg(R.n) < 0) return strict ? [] : without(zd);
+    const val = x => pEval(R.n, x) / pEval(R.d, x);
+    const out = [];
+    const pts = [-Infinity].concat(crit, [Infinity]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const lo = pts[i], hi = pts[i + 1];
+      const mid = lo === -Infinity ? (hi === Infinity ? 0 : hi - 1) : hi === Infinity ? lo + 1 : (lo + hi) / 2;
+      if (val(mid) > 0) out.push({ a: lo, b: hi, ca: false, cb: false });
+    }
+    if (!strict) zn.forEach(x => { if (!zd.some(z => z === x)) out.push({ a: x, b: x, ca: true, cb: true }); });
+    return setNorm(out);
+  }
+  // numeri come a scuola: 1/2, √2, −√3/2… altrimenti decimale
+  function fxs(x) {
+    if (niceRat(x)) return fx(x);
+    const r = niceRat(x * x);
+    if (r && r[1] === 1 && r[0] < 1e6) return (x < 0 ? '−' : '') + '√' + r[0];
+    if (r && r[1] <= 100) return (x < 0 ? '−' : '') + '√(' + r[0] + '/' + r[1] + ')';
+    return f(x);
+  }
+  function setText(S) {
+    if (!S.length) return { ineq: 'nessun valore di x', iv: '∅' };
+    if (S.length === 1 && S[0].a === -Infinity && S[0].b === Infinity) return { ineq: 'ogni x reale', iv: 'ℝ' };
+    const iv = S.map(I => I.a === I.b ? '{' + fxs(I.a) + '}' : (I.ca ? '[' : ']') + (I.a === -Infinity ? '−∞' : fxs(I.a)) + ' ; ' + (I.b === Infinity ? '+∞' : fxs(I.b)) + (I.cb ? ']' : '[')).join(' ∪ ');
+    // ℝ meno alcuni punti
+    const holes = S[0].a === -Infinity && S[S.length - 1].b === Infinity && S.every((I, i) => i === 0 || (I.a === S[i - 1].b && !I.ca && !S[i - 1].cb));
+    if (holes) return { ineq: S.slice(1).map(I => 'x ≠ ' + fxs(I.a)).join(' ;  '), iv: iv };
+    const ineq = S.map(I => {
+      if (I.a === I.b) return 'x = ' + fxs(I.a);
+      if (I.a === -Infinity) return 'x ' + (I.cb ? '≤ ' : '< ') + fxs(I.b);
+      if (I.b === Infinity) return 'x ' + (I.ca ? '≥ ' : '> ') + fxs(I.a);
+      return fxs(I.a) + (I.ca ? ' ≤ ' : ' < ') + 'x' + (I.cb ? ' ≤ ' : ' < ') + fxs(I.b);
+    }).join('  ∨  ');
+    return { ineq: ineq, iv: iv };
+  }
+  // testo di un pezzo di espressione (dai simboli)
+  function tokText(tk) {
+    let out = '';
+    tk.forEach(t => {
+      const sym = { '*': '·', '/': '/', '^': '^', '(': '(', ')': ')', '-': ' − ', '+': ' + ', '!': '!', '%': '%', ';': ' ; ', root: '√', frac: '⌟', xroot: 'ˣ√', '°': '°' }[t.t];
+      if (t.t === 'num') out += C.fmt(t.v, 12);
+      else if (t.t === 'var') out += t.v === 'X' ? 'x' : t.v;
+      else if (t.t === 'id') out += t.v === 'pi' ? 'π' : t.v;
+      else out += sym !== undefined ? sym : t.t;
+    });
+    return out.replace(/^ − /, '−').replace(/\( − /g, '(−').replace(/\s+/g, ' ').trim()
+      .replace(/(\d)·([a-zπ(√])/g, '$1$2').replace(/\^2(?![\d.])/g, '²').replace(/\^3(?![\d.])/g, '³');
+  }
+  // condizioni di esistenza di f(x) e insieme dove f è definita
+  // opts.from/opts.to: intervallo per le condizioni che non si risolvono esattamente
+  function domain(src, opts) {
+    opts = opts || {};
+    const tk = C.tokenize(src);
+    if (!tk.length) throw new CalcError('Espressione vuota');
+    const deg = opts.angle !== 'rad';
+    const hasX = (i, j) => tk.slice(i, j).some(t => t.t === 'var' && t.v === 'X');
+    const conds = [];
+    const add = (kind, i, j, why) => { if (hasX(i, j)) conds.push({ kind: kind, tk: tk.slice(i, j), why: why }); };
+    const constVal = (i, j) => { try { return C.evaluate(null, Object.assign({}, opts, { tokens: tk.slice(i, j) })); } catch (e) { return NaN; } };
+    let p = 0;
+    const peek = () => tk[p], next = () => tk[p++];
+    const INF = t => t && t.t === 'id' && (t.v === 'ncr' || t.v === 'npr');
+    const starts = t => t && (t.t === 'num' || t.t === 'var' || t.t === '(' || t.t === 'root' || (t.t === 'id' && !INF(t)));
+    const FN = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sqrt', 'cbrt', 'ln', 'log', 'exp', 'abs', 'pol', 'rec'];
+    function expr() { term(); while (peek() && (peek().t === '+' || peek().t === '-')) { next(); term(); } }
+    function term() {
+      unary();
+      for (;;) {
+        const t = peek();
+        if (t && (t.t === '*' || t.t === '/')) { next(); const i = p; unary(); if (t.t === '/') add('ne0', i, p, 'denominatore'); }
+        else if (starts(t)) frac();
+        else return;
+      }
+    }
+    function unary() { const t = peek(); if (t && (t.t === '-' || t.t === '+')) { next(); return unary(); } frac(); }
+    function part() { const t = peek(); if (t && (t.t === '-' || t.t === '+')) { next(); return part(); } power(); }
+    function frac() {
+      power();
+      if (!peek() || peek().t !== 'frac') return;
+      next(); let i = p; part();
+      if (peek() && peek().t === 'frac') { next(); const k = p; part(); add('ne0', k, p, 'denominatore'); }
+      else add('ne0', i, p, 'denominatore');
+    }
+    function power() {
+      const b0 = p; postfix(); const b1 = p;
+      for (;;) {
+        const t = peek();
+        if (t && t.t === '^') {
+          next(); const e0 = p; part(); const e1 = p;
+          if (hasX(e0, e1)) add('gt0', b0, b1, 'base di una potenza con la x all’esponente');
+          else {
+            const ev = constVal(e0, e1);
+            if (Number.isInteger(ev)) { if (ev < 0) add('ne0', b0, b1, 'base di una potenza con esponente negativo'); }
+            else if (isFinite(ev)) add(ev < 0 ? 'gt0' : 'ge0', b0, b1, 'base di una potenza con esponente non intero');
+          }
+          return;
+        }
+        if (t && t.t === 'xroot') {
+          next(); const r0 = p; part();
+          const n = constVal(b0, b1);
+          if (!(Number.isInteger(n) && Math.abs(n) % 2 === 1)) add('ge0', r0, p, 'radicando di una radice di indice pari');
+          return;
+        }
+        if (INF(t)) { next(); postfix(); continue; }
+        return;
+      }
+    }
+    function postfix() { primary(); while (peek() && ['!', '%', '°'].includes(peek().t)) next(); }
+    function args() { // dentro le parentesi, separati da «;»: restituisce i tratti
+      const A = []; let i = p;
+      expr();
+      A.push([i, p]);
+      while (peek() && peek().t === ';') { next(); i = p; expr(); A.push([i, p]); }
+      if (peek() && peek().t === ')') next();
+      return A;
+    }
+    function primary() {
+      const t = next();
+      if (!t) throw new CalcError('Espressione incompleta');
+      if (t.t === '(') { expr(); if (peek() && peek().t === ')') next(); return; }
+      if (t.t === 'root') { const i = p; power(); add('ge0', i, p, 'radicando della radice quadrata'); return; }
+      if (t.t === 'id' && FN.includes(t.v)) {
+        let A;
+        if (peek() && peek().t === '(') { next(); A = args(); } else { const i = p; postfix(); A = [[i, p]]; }
+        const [i, j] = A[0];
+        if (t.v === 'sqrt') add('ge0', i, j, 'radicando della radice quadrata');
+        else if (t.v === 'ln') add('gt0', i, j, 'argomento del logaritmo');
+        else if (t.v === 'log') {
+          if (A.length === 2) { add('gt0', i, j, 'base del logaritmo'); add('ne1', i, j, 'base del logaritmo'); add('gt0', A[1][0], A[1][1], 'argomento del logaritmo'); }
+          else add('gt0', i, j, 'argomento del logaritmo');
+        } else if (t.v === 'tan') add('cos', i, j, 'argomento della tangente');
+        else if (t.v === 'asin' || t.v === 'acos') add('pm1', i, j, 'argomento di ' + (t.v === 'asin' ? 'arcoseno' : 'arcocoseno'));
+        return;
+      }
+      if (t.t === 'num' || t.t === 'var' || t.t === 'id') return;
+      throw new CalcError('Simbolo inatteso');
+    }
+    expr();
+    // risoluzione delle condizioni
+    const steps = [];
+    let S = ALL(), exact = true;
+    const periodic = [], numConds = [];
+    const seen = {};
+    const U = deg ? { h: '90°', p: '180°', hv: 90, pv: 180 } : { h: 'π/2', p: 'π', hv: Math.PI / 2, pv: Math.PI };
+    conds.forEach(c => {
+      let e = tokText(c.tk);
+      if (e[0] === '(' && e[e.length - 1] === ')') { // toglie le parentesi esterne se racchiudono tutto
+        let lvl = 0, whole = true;
+        for (let k = 0; k < e.length - 1; k++) { if (e[k] === '(') lvl++; else if (e[k] === ')') lvl--; if (lvl === 0) { whole = false; break; } }
+        if (whole) e = e.slice(1, -1);
+      }
+      const key = c.kind + '|' + e;
+      if (seen[key]) return; seen[key] = true;
+      const rel = { ne0: ' ≠ 0', ge0: ' ≥ 0', gt0: ' > 0', ne1: ' ≠ 1', pm1: '', cos: '' }[c.kind];
+      const head = c.why[0].toUpperCase() + c.why.slice(1) + ': ' + (c.kind === 'pm1' ? '−1 ≤ ' + e + ' ≤ 1' : c.kind === 'cos' ? e + ' ≠ ' + U.h + ' + k·' + U.p : e + rel);
+      let R = null;
+      try { R = ratParse(c.tk, opts).v; } catch (err) { R = null; }
+      if (!R) { exact = false; numConds.push(c); steps.push(head + '   (risolta con il calcolo, nell’intervallo del grafico)'); return; }
+      let T;
+      if (c.kind === 'ne0') T = pDeg(R.n) < 0 ? [] : without(pRoots(R.n).roots.map(r => r.x));
+      else if (c.kind === 'ne1') T = (() => { const n = pAdd(R.n, pScale(R.d, -1)); return pDeg(n) < 0 ? [] : without(pRoots(n).roots.map(r => r.x)); })();
+      else if (c.kind === 'ge0' || c.kind === 'gt0') T = signSet(R, c.kind === 'gt0');
+      else if (c.kind === 'pm1') T = setAnd(signSet({ n: pAdd(R.n, R.d), d: R.d }, false), signSet({ n: pAdd(R.d, pScale(R.n, -1)), d: R.d }, false));
+      else { // tangente: argomento lineare a·x + b ≠ 90° + k·180°
+        if (pIsConst(R.d) && pDeg(R.n) === 1) {
+          const a = R.n[1] / R.d[0], b = R.n[0] / R.d[0];
+          let txt;
+          if (a === 1 && b === 0) txt = 'x ≠ ' + U.h + ' + k·' + U.p;
+          else txt = 'x ≠ (' + U.h + (b ? (b > 0 ? ' − ' : ' + ') + fx(Math.abs(b)) : '') + ' + k·' + U.p + ')' + (a !== 1 ? ' / ' + par(a) : '');
+          periodic.push({ a: a, b: b, txt: txt });
+          steps.push(head + (txt === e + ' ≠ ' + U.h + ' + k·' + U.p ? '' : '  →  ' + txt) + '   (k intero)');
+        } else { exact = false; numConds.push(c); steps.push(head + '   (risolta con il calcolo, nell’intervallo del grafico)'); }
+        return;
+      }
+      const tt = setText(T);
+      steps.push(head + (tt.ineq === e + rel ? '' : '  →  ' + tt.ineq));
+      S = setAnd(S, T);
+    });
+    if (!conds.length) steps.push('Nessuna condizione: niente denominatori, radici di indice pari, logaritmi o tangenti con la x');
+    // parte non esatta: si cerca dove f è calcolabile nell'intervallo del grafico
+    let range = null;
+    if (!exact && typeof opts.from === 'number' && typeof opts.to === 'number' && opts.to > opts.from) {
+      const F = safe(C.compile(src, opts)), a = opts.from, b = opts.to, n = 4000;
+      const ok = x => !isNaN(F(x));
+      const xs = [], oks = [];
+      for (let i = 0; i <= n; i++) { const x = a + (b - a) * i / n; xs.push(x); oks.push(ok(x)); }
+      const edge = (lo, hi, okLo) => { for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (ok(m) === okLo) lo = m; else hi = m; } const r = niceRat((lo + hi) / 2); return r ? r[0] / r[1] : snap((lo + hi) / 2); };
+      const N2 = [];
+      let start = oks[0] ? a : null;
+      for (let i = 1; i <= n; i++) {
+        if (oks[i] && !oks[i - 1]) start = edge(xs[i - 1], xs[i], false);
+        if (!oks[i] && oks[i - 1]) { const e = edge(xs[i - 1], xs[i], true); N2.push({ a: start, b: e, ca: ok(start), cb: ok(e) }); start = null; }
+      }
+      if (start !== null) N2.push({ a: start, b: b, ca: true, cb: true });
+      const Sn = setNorm(N2.map(I => Object.assign(I, { ca: I.a === a ? true : I.ca, cb: I.b === b ? true : I.cb })));
+      S = setAnd(S, Sn);
+      // punti isolati (denominatore o argomento che si annulla in un solo punto): il campionamento non li vede
+      numConds.filter(c => c.kind === 'ne0' || c.kind === 'gt0' || c.kind === 'cos').forEach(c => {
+        const g = x => { const v = C.evaluate(null, Object.assign({}, opts, { tokens: c.tk, vars: Object.assign({}, opts.vars || {}, { X: x }) })); return c.kind === 'cos' ? Math.cos(deg ? v * Math.PI / 180 : v) : v; };
+        const z = findRoots(g, a, b, 4000).map(r => { const q = niceRat(r.x); return q ? q[0] / q[1] : r.x; });
+        if (z.length) S = setAnd(S, without(z));
+      });
+      range = [a, b];
+    }
+    let periodicOut = periodic;
+    const tt = setText(S);
+    let text = tt.ineq, iv = tt.iv;
+    if (periodic.length) {
+      const extra = periodic.map(q => q.txt).join(' ;  ');
+      text = text === 'ogni x reale' ? extra : text + ' ;  ' + extra;
+      iv = iv + ' tranne x = ' + extra.replace(/x ≠ /g, '');
+    }
+    return { conds: steps, set: S, periodic: periodicOut, exact: exact, range: range, text: text, iv: iv,
+      has: x => S.some(I => (x > I.a || (x === I.a && I.ca)) && (x < I.b || (x === I.b && I.cb))) &&
+        !periodic.some(q => { const k = ((q.a * x + q.b) - U.hv) / U.pv; return Math.abs(k - Math.round(k)) < 1e-12; }) };
+  }
+
   /* ======================= STUDIO DI FUNZIONE ======================= */
   function analyze(fSrc, gSrc, a, b, opts) {
     opts = opts || {};
@@ -724,7 +977,7 @@
     return [lo - pad, hi + pad];
   }
 
-  const Num = { quadratic, cubic, system, solve, fractional, findRoots, findExtrema, analyze, table, autoRange, snap };
+  const Num = { quadratic, cubic, system, solve, fractional, domain, findRoots, findExtrema, analyze, table, autoRange, snap };
   if (typeof module !== 'undefined' && module.exports) module.exports = Num;
   else root.Num = Num;
 })(typeof window !== 'undefined' ? window : this);

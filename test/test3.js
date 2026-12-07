@@ -149,5 +149,28 @@ r = frR('2x + 1 = 5'); is('fr15 intera', r.roots.join(), '2'); has('fr15 nessun 
 err('fr sin(x)', () => frR('sin(x)/x = 1')); err('fr x^x', () => frR('x^x = 2')); err('fr senza x', () => frR('5 = 3')); err('fr div 0', () => frR('1/0 = x'));
 err('fr esponente non intero', () => frR('x^0.5 = 2')); err('fr vuota', () => frR(''));
 
+// --- campo di esistenza ---
+const DM = (src, o) => N.domain(src, Object.assign({ from: -10, to: 10 }, o || {}));
+is('dom polinomio', DM('x²−3x').text, 'ogni x reale'); is('dom polinomio iv', DM('x²−3x').iv, 'ℝ');
+is('dom 1/(x−1)', DM('1/(x−1)').text, 'x ≠ 1'); is('dom 1/(x−1) iv', DM('1/(x−1)').iv, ']−∞ ; 1[ ∪ ]1 ; +∞[');
+is('dom (x+1)/(x²−4)', DM('(x+1)/(x²−4)').text, 'x ≠ −2 ;  x ≠ 2');
+is('dom √(x+2)', DM('sqrt(x+2)').text, 'x ≥ −2'); is('dom √(x²−4)', DM('√(x²−4)').text, 'x ≤ −2  ∨  x ≥ 2');
+is('dom √ fratto', DM('sqrt((x−1)/(x+2))').text, 'x < −2  ∨  x ≥ 1');
+is('dom ln', DM('ln(x)').text, 'x > 0'); is('dom ln(x²−1)', DM('ln(x²−1)').text, 'x < −1  ∨  x > 1'); is('dom log', DM('log(x−3)').text, 'x > 3');
+is('dom log base x', DM('log(x;8)').text, '0 < x < 1  ∨  x > 1');
+is('dom tan deg', DM('tan(x)').text, 'x ≠ 90° + k·180°'); is('dom tan rad', DM('tan(x)', { angle: 'rad' }).text, 'x ≠ π/2 + k·π');
+is('dom tan(2x)', DM('tan(2x)').text, 'x ≠ (90° + k·180°) / 2');
+is('dom arcsin', DM('asin(x/2)').text, '−2 ≤ x ≤ 2'); is('dom arcsin iv', DM('asin(x/2)').iv, '[−2 ; 2]');
+is('dom x^(1/2)', DM('x^(1/2)').text, 'x ≥ 0'); is('dom x^x', DM('x^x').text, 'x > 0'); is('dom x⁻¹', DM('x⁻¹').text, 'x ≠ 0'); is('dom x^(−2)', DM('x^(−2)').text, 'x ≠ 0');
+is('dom radice dispari', DM('3ˣ√(x)').text, 'ogni x reale'); is('dom radice pari', DM('4ˣ√(x−1)').text, 'x ≥ 1');
+is('dom 1/(x²+1)', DM('1/(x²+1)').text, 'ogni x reale'); is('dom somma', DM('1/x + sqrt(4−x²)').text, '−2 ≤ x < 0  ∨  0 < x ≤ 2');
+is('dom ln/(x−1)', DM('ln(x)/(x−1)').text, '0 < x < 1  ∨  x > 1'); is('dom tasto frazione', DM('2⌟(x−3)').text, 'x ≠ 3');
+is('dom un punto', DM('sqrt(−x²)').text, 'x = 0'); is('dom irrazionale', DM('1/(x²−2)').text, 'x ≠ −√2 ;  x ≠ √2');
+is('dom frazione', DM('1/(2x−1)').text, 'x ≠ 1/2'); is('dom annidata', DM('1/(1+1/x)').text, 'x ≠ −1 ;  x ≠ 0');
+r = DM('sqrt(x)/ln(x)'); is('dom numerico', r.exact, false); is('dom numerico testo', r.text, '0 < x < 1  ∨  1 < x ≤ 10');
+r = DM('1/sin(x)'); is('dom 1/sin', r.text, '−10 ≤ x < 0  ∨  0 < x ≤ 10');
+has('dom condizioni', { steps: DM('(x+1)/(x²−4)').conds }, 'Denominatore: x² − 4 ≠ 0  →  x ≠ −2 ;  x ≠ 2');
+is('dom has', [DM('ln(x)').has(0), DM('ln(x)').has(1), DM('tan(x)').has(90), DM('tan(x)').has(45)].join(), 'false,true,false,true');
+
 console.log('Risultati: ' + ok + ' superati, ' + fail + ' falliti');
 if (fail) process.exitCode = 1;

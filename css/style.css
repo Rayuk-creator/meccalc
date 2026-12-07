@@ -280,3 +280,10 @@ svg.beam .dM { fill: rgba(242, 162, 58, .3); stroke: var(--accent); stroke-width
 .key .fkey .nf > .nn { padding: 0 .15em 2px; }
 .key .fkey .nf > .nd { padding: 2px .15em 0; }
 .key .fkey .ph { width: .75em; height: .6em; opacity: 1; border-style: solid; }
+
+/* campo di esistenza (Funzioni e grafici) */
+.domtxt { font-size: 1.05rem; margin: 4px 0 2px; }
+.domiv { font-size: .9rem; opacity: .8; }
+.domdet { margin-top: 4px; font-size: .88rem; }
+.domdet summary { cursor: pointer; opacity: .85; }
+.domdet .steps { margin: 4px 0 0; padding-left: 1.4em; }
