@@ -727,6 +727,7 @@
   }
   // numeri come a scuola: 1/2, √2, −√3/2… altrimenti decimale
   function fxs(x) {
+    if (x === 0) return '0';
     if (niceRat(x)) return fx(x);
     const r = niceRat(x * x);
     if (r && r[1] === 1 && r[0] < 1e6) return (x < 0 ? '−' : '') + '√' + r[0];
@@ -736,15 +737,15 @@
   function setText(S) {
     if (!S.length) return { ineq: 'nessun valore di x', iv: '∅' };
     if (S.length === 1 && S[0].a === -Infinity && S[0].b === Infinity) return { ineq: 'ogni x reale', iv: 'ℝ' };
-    const iv = S.map(I => I.a === I.b ? '{' + fxs(I.a) + '}' : (I.ca ? '[' : ']') + (I.a === -Infinity ? '−∞' : fxs(I.a)) + ' ; ' + (I.b === Infinity ? '+∞' : fxs(I.b)) + (I.cb ? ']' : '[')).join(' ∪ ');
+    const iv = S.map(I => I.a === I.b ? '{' + fxp(I.a) + '}' : (I.ca ? '[' : ']') + (I.a === -Infinity ? '−∞' : fxp(I.a)) + ' ; ' + (I.b === Infinity ? '+∞' : fxp(I.b)) + (I.cb ? ']' : '[')).join(' ∪ ');
     // ℝ meno alcuni punti
     const holes = S[0].a === -Infinity && S[S.length - 1].b === Infinity && S.every((I, i) => i === 0 || (I.a === S[i - 1].b && !I.ca && !S[i - 1].cb));
-    if (holes) return { ineq: S.slice(1).map(I => 'x ≠ ' + fxs(I.a)).join(' ;  '), iv: iv };
+    if (holes) return { ineq: S.slice(1).map(I => 'x ≠ ' + fxp(I.a)).join(' ;  '), iv: iv };
     const ineq = S.map(I => {
-      if (I.a === I.b) return 'x = ' + fxs(I.a);
-      if (I.a === -Infinity) return 'x ' + (I.cb ? '≤ ' : '< ') + fxs(I.b);
-      if (I.b === Infinity) return 'x ' + (I.ca ? '≥ ' : '> ') + fxs(I.a);
-      return fxs(I.a) + (I.ca ? ' ≤ ' : ' < ') + 'x' + (I.cb ? ' ≤ ' : ' < ') + fxs(I.b);
+      if (I.a === I.b) return 'x = ' + fxp(I.a);
+      if (I.a === -Infinity) return 'x ' + (I.cb ? '≤ ' : '< ') + fxp(I.b);
+      if (I.b === Infinity) return 'x ' + (I.ca ? '≥ ' : '> ') + fxp(I.a);
+      return fxp(I.a) + (I.ca ? ' ≤ ' : ' < ') + 'x' + (I.cb ? ' ≤ ' : ' < ') + fxp(I.b);
     }).join('  ∨  ');
     return { ineq: ineq, iv: iv };
   }
@@ -882,7 +883,7 @@
           let txt;
           if (a === 1 && b === 0) txt = 'x ≠ ' + U.h + ' + k·' + U.p;
           else txt = 'x ≠ (' + U.h + (b ? (b > 0 ? ' − ' : ' + ') + fx(Math.abs(b)) : '') + ' + k·' + U.p + ')' + (a !== 1 ? ' / ' + par(a) : '');
-          periodic.push({ a: a, b: b, txt: txt });
+          periodic.push({ a: a, b: b, txt: txt, hv: U.hv, pv: U.pv });
           steps.push(head + (txt === e + ' ≠ ' + U.h + ' + k·' + U.p ? '' : '  →  ' + txt) + '   (k intero)');
         } else { exact = false; numConds.push(c); steps.push(head + '   (risolta con il calcolo, nell’intervallo del grafico)'); }
         return;
@@ -928,6 +929,155 @@
     return { conds: steps, set: S, periodic: periodicOut, exact: exact, range: range, text: text, iv: iv,
       has: x => S.some(I => (x > I.a || (x === I.a && I.ca)) && (x < I.b || (x === I.b && I.cb))) &&
         !periodic.some(q => { const k = ((q.a * x + q.b) - U.hv) / U.pv; return Math.abs(k - Math.round(k)) < 1e-12; }) };
+  }
+
+  /* ======================= SEGNO E ASINTOTI ======================= */
+  // numeri con π riconosciuto (atan → π/2) oltre a frazioni e radici
+  function fxp(x) {
+    if (x === 0) return '0';
+    if (!niceRat(x)) {
+      const r = niceRat(x / Math.PI);
+      if (r && r[1] <= 12) return (r[0] < 0 ? '−' : '') + (Math.abs(r[0]) === 1 ? '' : Math.abs(r[0])) + 'π' + (r[1] === 1 ? '' : '/' + r[1]);
+    }
+    return fxs(x);
+  }
+  const lin = (m, q) => { // y = m·x + q scritto bene
+    let t = m === 0 ? '' : (m === 1 ? '' : m === -1 ? '−' : fxp(m)) + 'x';
+    if (q !== 0 || !t) t += t ? (q < 0 ? ' − ' : ' + ') + fxp(Math.abs(q)) : fxp(q);
+    return 'y = ' + t;
+  };
+  function study(src, opts) {
+    opts = opts || {};
+    const D = domain(src, opts);
+    const F0 = C.compile(src, opts), F = safe(F0);
+    let R = null;
+    try { R = ratParse(src, opts).v; } catch (e) { R = null; }
+    const a = typeof opts.from === 'number' ? opts.from : -10, b = typeof opts.to === 'number' ? opts.to : 10;
+    const out = { domain: D, rational: !!R };
+
+    /* ---- segno ---- */
+    let pos, neg, zero, signExact;
+    if (R && pDeg(R.n) >= 0) {
+      pos = setAnd(signSet(R, true), D.set);
+      neg = setAnd(signSet({ n: pScale(R.n, -1), d: R.d }, true), D.set);
+      zero = pRoots(R.n).roots.map(r => r.x).filter(x => D.has(x));
+      signExact = true;
+    } else if (R) { pos = []; neg = []; zero = null; signExact = true; } // f ≡ 0
+    else {
+      const n = 4000, xs = [], sg = [];
+      const sgn = x => { const y = F(x); return isNaN(y) ? NaN : y > 0 ? 1 : y < 0 ? -1 : 0; };
+      for (let i = 0; i <= n; i++) { const x = a + (b - a) * i / n; xs.push(x); sg.push(sgn(x)); }
+      // tratti dove f «vale 0» per più punti di fila: valori troppo piccoli arrotondati a 0 (es. e^(1/x) vicino a 0⁻)
+      for (let i = 0; i <= n; i++) if (sg[i] === 0 && (sg[i - 1] === 0 || sg[i + 1] === 0)) {
+        let j = i; while (j <= n && sg[j] === 0) j++;
+        const l = i > 0 ? sg[i - 1] : NaN, r = j <= n ? sg[j] : NaN, fill = Math.abs(l) === 1 ? l : Math.abs(r) === 1 ? r : 0;
+        if (fill) for (let k = i; k < j; k++) sg[k] = fill;
+        i = j;
+      }
+      const sgn0 = sgn;
+      const edge = (lo, hi, s0) => { for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; const sm = sgn0(m); if (sm === s0 || (sm === 0 && s0 !== 0)) lo = m; else hi = m; } const q = niceRat((lo + hi) / 2); return q ? q[0] / q[1] : snap((lo + hi) / 2); };
+      const runs = s => {
+        const L = []; let st = sg[0] === s ? a : null;
+        for (let i = 1; i <= n; i++) {
+          if (sg[i] === s && sg[i - 1] !== s) st = edge(xs[i - 1], xs[i], sg[i - 1]);
+          if (sg[i] !== s && sg[i - 1] === s) { L.push({ a: st, b: edge(xs[i - 1], xs[i], s), ca: st === a && sgn0(a) === s, cb: false }); st = null; }
+        }
+        if (st !== null) L.push({ a: st, b: b, ca: st === a && sgn0(a) === s, cb: sgn0(b) === s });
+        return setAnd(setNorm(L), D.set);
+      };
+      pos = runs(1); neg = runs(-1);
+      zero = findRoots(F0, a, b, 4000).map(r => r.x);
+      D.set.forEach(I => [[I.a, I.ca], [I.b, I.cb]].forEach(([x, cl]) => { if (cl && isFinite(x) && x > a && x < b && F(x) === 0 && !zero.some(z => Math.abs(z - x) <= 1e-9 * Math.max(1, Math.abs(x)))) zero.push(x); }));
+      zero.sort((u, v) => u - v);
+      signExact = false;
+    }
+    out.sign = { pos: setText(pos).ineq, neg: setText(neg).ineq, zero: zero === null ? 'per ogni x del campo di esistenza (f vale sempre 0)' : zero.length ? zero.map(x => 'x = ' + fxp(x)).join(' ;  ') : 'mai', exact: signExact, posSet: pos, negSet: neg };
+
+    /* ---- asintoti verticali ---- */
+    const vert = [], steps = [];
+    const side = (c, s) => { // limite per x → c da un lato: +1 / −1 (infinito) o 0 (finito o non definito)
+      const sc = Math.max(1, Math.abs(c));
+      let last = 1;
+      const v = [2, 3, 6, 9].map(k => {
+        try { const y = F0(c + s * sc * Math.pow(10, -k)); if (y) last = Math.sign(y); return y; }
+        catch (e) { return /troppo grande/i.test(e.message) ? last * Infinity : NaN; } // troppo grande da calcolare: va all'infinito
+      });
+      if (v.some(y => isNaN(y))) return 0;
+      const m = v.map(Math.abs);
+      if (m[3] === Infinity) return m[1] <= m[2] ? Math.sign(v[3]) : 0;
+      return m[1] < m[2] && m[2] < m[3] && m[3] >= 1.3 * m[2] && m[3] > 1 && Math.sign(v[2]) === Math.sign(v[3]) ? Math.sign(v[3]) : 0;
+    };
+    const inf = s => (s > 0 ? '+∞' : '−∞');
+    const pushV = (c, how) => {
+      const l = D.has(c - 1e-9 * Math.max(1, Math.abs(c))) || (!R && !isNaN(F(c - 1e-6 * Math.max(1, Math.abs(c))))) ? side(c, -1) : 0;
+      const r = D.has(c + 1e-9 * Math.max(1, Math.abs(c))) || (!R && !isNaN(F(c + 1e-6 * Math.max(1, Math.abs(c))))) ? side(c, 1) : 0;
+      if (!l && !r) return false;
+      const lim = (l ? 'x → ' + fxp(c) + '⁻: f → ' + inf(l) : '') + (l && r ? ' ;  ' : '') + (r ? 'x → ' + fxp(c) + '⁺: f → ' + inf(r) : '');
+      vert.push({ x: c, text: 'x = ' + fxp(c), lim: lim });
+      steps.push('Asintoto verticale x = ' + fxp(c) + (how ? ' (' + how + ')' : '') + ':  ' + lim);
+      return true;
+    };
+    if (R) {
+      const zn = pRoots(R.n).roots;
+      pRoots(R.d).roots.forEach(r => {
+        const mn = (zn.find(z => Math.abs(z.x - r.x) <= 1e-9 * Math.max(1, Math.abs(r.x))) || { m: 0 }).m;
+        if (r.m > mn) pushV(r.x, 'il denominatore si annulla e il numeratore no' + (mn ? ' abbastanza' : ''));
+        else steps.push('x = ' + fxp(r.x) + ': il fattore si semplifica, niente asintoto (discontinuità eliminabile: un punto mancante)');
+      });
+    } else {
+      const cand = [];
+      D.set.forEach(I => { if (isFinite(I.a) && !I.ca) cand.push(I.a); if (isFinite(I.b) && !I.cb) cand.push(I.b); });
+      cand.filter((x, i) => cand.indexOf(x) === i).sort((u, v) => u - v).forEach(c => pushV(c, ''));
+    }
+    // tangente: asintoti periodici
+    const per = D.periodic.map(q => q.txt.replace('x ≠', 'x ='));
+    per.forEach(t => steps.push('Asintoti verticali ' + t + ' (k intero), dove la tangente non è definita'));
+
+    /* ---- asintoti orizzontali e obliqui ---- */
+    const hor = {};
+    if (R && pDeg(R.n) >= 0) {
+      const dn = pDeg(R.n), dd = pDeg(R.d);
+      const ln = R.n[R.n.length - 1], ld = R.d[R.d.length - 1];
+      let txt = null, kind = null;
+      if (dn < dd) { txt = 'y = 0'; kind = 'orizzontale'; steps.push('Grado del numeratore (' + dn + ') minore di quello del denominatore (' + dd + '): asintoto orizzontale y = 0'); }
+      else if (dn === dd) { txt = 'y = ' + fxp(snap(ln / ld)); kind = 'orizzontale'; steps.push('Numeratore e denominatore dello stesso grado (' + dn + '): asintoto orizzontale y = rapporto dei primi coefficienti = ' + fxp(snap(ln)) + ' / ' + fxp(snap(ld)) + ' = ' + fxp(snap(ln / ld))); }
+      else if (dn === dd + 1) {
+        const q = pDiv(R.n, R.d).q;
+        txt = lin(snap(q[1] || 0), snap(q[0] || 0)); kind = 'obliquo';
+        steps.push('Grado del numeratore (' + dn + ') = grado del denominatore + 1: asintoto obliquo; il quoziente della divisione dei polinomi è ' + txt.slice(4) + ' → ' + txt);
+      } else steps.push('Grado del numeratore (' + dn + ') maggiore di quello del denominatore + 1: per x → ±∞ f va all’infinito, nessun asintoto orizzontale o obliquo');
+      const okP = D.has(1e12), okM = D.has(-1e12);
+      if (txt) { if (okP) hor.plus = { txt: txt, kind: kind }; if (okM) hor.minus = { txt: txt, kind: kind }; }
+      if (txt && kind === 'obliquo') { const q = pDiv(R.n, R.d).q; hor.m = snap(q[1] || 0); hor.q = snap(q[0] || 0); }
+      else if (txt) { hor.m = 0; hor.q = snap(ln / ld); if (dn < dd) hor.q = 0; }
+      if (txt) { if (hor.plus) Object.assign(hor.plus, { m: hor.m, q: hor.q }); if (hor.minus) Object.assign(hor.minus, { m: hor.m, q: hor.q }); }
+    } else if (!R) {
+      [1, -1].forEach(s => {
+        const X = [1e4, 1e6, 1e8].map(x => s * x), Y = X.map(x => F(x));
+        if (Y.some(y => !isFinite(y))) return;
+        // estrapolazione di Aitken: stima il limite dai tre valori
+        const lim = v => { const d1 = v[1] - v[0], d2 = v[2] - v[1], den = d2 - d1; return den !== 0 && Math.abs(d2) < Math.abs(d1) ? v[2] - d2 * d2 / den : v[2]; };
+        const conv = v => { const d1 = Math.abs(v[1] - v[0]), d2 = Math.abs(v[2] - v[1]); return d2 <= Math.max(1e-9 * Math.max(1, Math.abs(v[2])), 0.5 * d1) && d2 <= 1e-2 * Math.max(1, Math.abs(v[2])); };
+        const nice = v => {
+          if (Math.abs(v) <= 1e-7) return 0;
+          const tol = 1e-6 * Math.max(1, Math.abs(v));
+          for (let q = 1; q <= 12; q++) { const p = Math.round(v / Math.PI * q); if (p && Math.abs(p / q * Math.PI - v) <= 1e-7 * Math.max(1, Math.abs(v))) return p / q * Math.PI; }
+          for (let q = 1; q <= 100; q++) { const p = Math.round(v * q); if (Math.abs(p / q - v) <= tol) return p / q; }
+          return v;
+        };
+        const key = s > 0 ? 'plus' : 'minus', dir = s > 0 ? '+∞' : '−∞';
+        if (conv(Y)) { const L = nice(lim(Y)); hor[key] = { txt: 'y = ' + fxp(L), kind: 'orizzontale', m: 0, q: L }; steps.push('Per x → ' + dir + ': f(x) si avvicina a ' + fxp(L) + ' → asintoto orizzontale y = ' + fxp(L) + ' (trovato col calcolo)'); return; }
+        const M = Y.map((y, i) => y / X[i]);
+        if (conv(M) && Math.abs(M[2]) > 1e-9) {
+          const m = nice(lim(M)), Q = X.map((x, i) => Y[i] - m * x);
+          if (conv(Q)) { const q = nice(lim(Q)); hor[key] = { txt: lin(m, q), kind: 'obliquo', m: m, q: q }; steps.push('Per x → ' + dir + ': f(x)/x → ' + fxp(m) + ' e f(x) − ' + fxp(m) + 'x → ' + fxp(q) + ' → asintoto obliquo ' + lin(m, q) + ' (trovato col calcolo)'); return; }
+        }
+        steps.push('Per x → ' + dir + ': nessun asintoto orizzontale o obliquo');
+      });
+    }
+    if (!vert.length && !per.length) steps.unshift('Nessun asintoto verticale' + (R ? '' : ' (cercato ai bordi del campo di esistenza)'));
+    out.asym = { vert: vert, periodic: per, plus: hor.plus || null, minus: hor.minus || null, steps: steps };
+    return out;
   }
 
   /* ======================= STUDIO DI FUNZIONE ======================= */
@@ -977,7 +1127,7 @@
     return [lo - pad, hi + pad];
   }
 
-  const Num = { quadratic, cubic, system, solve, fractional, domain, findRoots, findExtrema, analyze, table, autoRange, snap };
+  const Num = { quadratic, cubic, system, solve, fractional, domain, study, findRoots, findExtrema, analyze, table, autoRange, snap };
   if (typeof module !== 'undefined' && module.exports) module.exports = Num;
   else root.Num = Num;
 })(typeof window !== 'undefined' ? window : this);

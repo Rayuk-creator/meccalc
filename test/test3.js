@@ -172,5 +172,31 @@ r = DM('1/sin(x)'); is('dom 1/sin', r.text, '−10 ≤ x < 0  ∨  0 < x ≤ 10'
 has('dom condizioni', { steps: DM('(x+1)/(x²−4)').conds }, 'Denominatore: x² − 4 ≠ 0  →  x ≠ −2 ;  x ≠ 2');
 is('dom has', [DM('ln(x)').has(0), DM('ln(x)').has(1), DM('tan(x)').has(90), DM('tan(x)').has(45)].join(), 'false,true,false,true');
 
+// --- segno e asintoti ---
+const ST = (src, o) => N.study(src, Object.assign({ from: -10, to: 10 }, o || {}));
+const AS = r => [r.asym.vert.map(v => v.text).join(',') + r.asym.periodic.join(','), r.asym.plus ? r.asym.plus.kind + ' ' + r.asym.plus.txt : '-', r.asym.minus ? r.asym.minus.kind + ' ' + r.asym.minus.txt : '-'].join(' | ');
+r = ST('1/(x−1)'); is('as 1/(x−1)', AS(r), 'x = 1 | orizzontale y = 0 | orizzontale y = 0'); is('as limiti', r.asym.vert[0].lim, 'x → 1⁻: f → −∞ ;  x → 1⁺: f → +∞');
+is('se 1/(x−1)', [r.sign.pos, r.sign.neg, r.sign.zero].join(' / '), 'x > 1 / x < 1 / mai');
+r = ST('(x+1)/(x²−4)'); is('as (x+1)/(x²−4)', AS(r), 'x = −2,x = 2 | orizzontale y = 0 | orizzontale y = 0');
+is('se (x+1)/(x²−4)', [r.sign.pos, r.sign.neg, r.sign.zero].join(' / '), '−2 < x < −1  ∨  x > 2 / x < −2  ∨  −1 < x < 2 / x = −1');
+r = ST('(2x²+1)/(x²−1)'); is('as stesso grado', AS(r), 'x = −1,x = 1 | orizzontale y = 2 | orizzontale y = 2');
+r = ST('(x²+1)/(x−1)'); is('as obliquo', AS(r), 'x = 1 | obliquo y = x + 1 | obliquo y = x + 1');
+r = ST('(3x−1)/(x+2)'); is('as y = 3', AS(r), 'x = −2 | orizzontale y = 3 | orizzontale y = 3'); is('se zero frazione', r.sign.zero, 'x = 1/3');
+r = ST('x³/(x+1)'); is('as grado alto', AS(r), 'x = −1 | - | -');
+r = ST('(x²−1)/(x−1)'); is('as eliminabile', AS(r), ' | obliquo y = x + 1 | obliquo y = x + 1'); has('as eliminabile testo', { steps: r.asym.steps }, 'discontinuità eliminabile');
+r = ST('1/x²'); is('as 1/x² limiti', r.asym.vert[0].lim, 'x → 0⁻: f → +∞ ;  x → 0⁺: f → +∞'); is('se 1/x²', r.sign.pos, 'x ≠ 0');
+r = ST('x²−3x'); is('as polinomio', AS(r), ' | - | -'); is('se polinomio', r.sign.neg, '0 < x < 3');
+r = ST('ln(x)'); is('as ln', AS(r), 'x = 0 | - | -'); is('as ln limite', r.asym.vert[0].lim, 'x → 0⁺: f → −∞'); is('se ln', r.sign.neg, '0 < x < 1');
+r = ST('ln(x)/(x−1)'); is('as ln/(x−1)', AS(r), 'x = 0 | orizzontale y = 0 | -');
+r = ST('e^x'); is('as e^x', AS(r), ' | - | orizzontale y = 0');
+r = ST('e^(1/x)'); is('as e^(1/x)', AS(r), 'x = 0 | orizzontale y = 1 | orizzontale y = 1'); is('se e^(1/x)', r.sign.pos, '−10 ≤ x < 0  ∨  0 < x ≤ 10');
+r = ST('sqrt(x²+1)'); is('as √(x²+1)', AS(r), ' | obliquo y = x | obliquo y = −x');
+r = ST('sqrt(x²+2x)'); is('as √(x²+2x)', AS(r), ' | obliquo y = x + 1 | obliquo y = −x − 1');
+r = ST('x+1/sqrt(x)'); is('as x+1/√x', AS(r), 'x = 0 | obliquo y = x | -');
+r = ST('sin(x)/x'); is('as sin(x)/x', AS(r), ' | orizzontale y = 0 | orizzontale y = 0');
+r = ST('tan(x)'); is('as tan', AS(r), 'x = 90° + k·180° | - | -'); is('se tan', r.sign.zero, 'x = 0');
+r = ST('atan(x)', { angle: 'rad' }); is('as arctan', AS(r), ' | orizzontale y = π/2 | orizzontale y = −π/2');
+r = ST('sqrt(4−x²)'); is('se zeri bordo', r.sign.zero, 'x = −2 ;  x = 2'); is('as √(4−x²)', AS(r), ' | - | -');
+
 console.log('Risultati: ' + ok + ' superati, ' + fail + ' falliti');
 if (fail) process.exitCode = 1;

@@ -932,7 +932,7 @@
     tbox.append(trow, bTab, tout);
     box.append(head, form, gwrap, gbar, msg, ana, tbox);
 
-    let F = null, G = null, view = null, marks = [], traceX = null, W = 0, H = 0, inited = false;
+    let F = null, G = null, view = null, marks = [], asy = [], traceX = null, W = 0, H = 0, inited = false;
     const ctx = canvas.getContext('2d');
     const safe = fn => x => { try { const y = fn(x); return isFinite(y) ? y : NaN; } catch (e) { return NaN; } };
 
@@ -1004,6 +1004,18 @@
         const p = PY(y); if (p < 8 || p > H - 8) continue;
         ctx.fillText(lab(y, sy), tx, p);
       }
+      // asintoti: linee tratteggiate
+      ctx.setLineDash([6, 5]); ctx.lineWidth = 1.2;
+      asy.forEach(L => {
+        ctx.strokeStyle = L.color; ctx.globalAlpha = .65; ctx.beginPath();
+        if (L.v) { const px = Math.round(PX(L.x)) + .5; ctx.moveTo(px, 0); ctx.lineTo(px, H); }
+        else {
+          const xa = L.from !== undefined ? Math.max(view.x0, L.from) : view.x0, xb = L.to !== undefined ? Math.min(view.x1, L.to) : view.x1;
+          if (xb > xa) { ctx.moveTo(PX(xa), PY(L.m * xa + L.q)); ctx.lineTo(PX(xb), PY(L.m * xb + L.q)); }
+        }
+        ctx.stroke(); ctx.globalAlpha = 1;
+      });
+      ctx.setLineDash([]);
       if (F) curve(F, '#f2a23a');
       if (G) curve(G, '#4fa3d9');
       // punti notevoli
@@ -1041,7 +1053,7 @@
     let anaTimer = null;
     function scheduleAnalysis() { clearTimeout(anaTimer); anaTimer = setTimeout(analyze, 250); }
     function analyze() {
-      ana.innerHTML = ''; marks = [];
+      ana.innerHTML = ''; marks = []; asy = [];
       if (!F) return;
       let r;
       try { r = N.analyze(fIn.value, gIn.value.trim() || null, view.x0, view.x1, evo()); } catch (e) { showError(ana, e); return; }
@@ -1060,9 +1072,8 @@
         b.appendChild(chips); ana.appendChild(b);
       };
       // campo di esistenza, con le condizioni nei dettagli
-      const domRow = (name, cls, src) => {
-        let D;
-        try { D = N.domain(src, Object.assign(evo(), { from: view.x0, to: view.x1 })); } catch (e) { return null; }
+      const domRow = (name, cls, D) => {
+        if (!D) return null;
         const b = el('div', 'anrow');
         b.appendChild(el('span', 'antitle ' + cls, 'Campo di esistenza di ' + name + ' (dove ' + name + '(x) si può calcolare)'));
         const pre = D.exact ? '' : 'Nel tratto del grafico (x da ' + C.fmt(view.x0, 6) + ' a ' + C.fmt(view.x1, 6) + '): ';
@@ -1076,8 +1087,50 @@
         ana.appendChild(b);
         return D;
       };
+      const detail = (b, title, lines) => {
+        const det = el('details', 'domdet');
+        det.appendChild(el('summary', '', title));
+        const ol = el('ol', 'steps');
+        lines.forEach(t => ol.appendChild(el('li', '', t)));
+        det.appendChild(ol); b.appendChild(det);
+      };
+      // segno di f
+      const signRow = (name, cls, ST) => {
+        const b = el('div', 'anrow'), S = ST.sign;
+        b.appendChild(el('span', 'antitle ' + cls, 'Segno di ' + name + (S.exact ? '' : ' (nel tratto del grafico)')));
+        const ln = (rel, t, never) => b.appendChild(el('div', 'domtxt', t === 'nessun valore di x' || t === 'mai' ? name + never : name + ' ' + rel + ' per  ' + t));
+        ln('> 0', S.pos, ' non è mai positiva'); ln('< 0', S.neg, ' non è mai negativa'); ln('= 0', S.zero, ' non vale mai 0');
+        ana.appendChild(b);
+      };
+      // asintoti (testo e linee tratteggiate sul grafico)
+      const asyRow = (name, cls, ST, color) => {
+        const A = ST.asym, b = el('div', 'anrow');
+        b.appendChild(el('span', 'antitle ' + cls, 'Asintoti di ' + name));
+        const lines = [];
+        A.vert.forEach(v => { lines.push('Verticale ' + v.text + '   (' + v.lim + ')'); asy.push({ v: true, x: v.x, color: color }); });
+        A.periodic.forEach(t => lines.push('Verticali ' + t + '   (k intero)'));
+        ST.domain.periodic.forEach(q => {
+          for (let k = Math.ceil((q.a * view.x0 + q.b - q.hv) / q.pv) - 1; k <= Math.floor((q.a * view.x1 + q.b - q.hv) / q.pv) + 1; k++) {
+            const x = (q.hv + k * q.pv - q.b) / q.a;
+            if (x >= view.x0 && x <= view.x1) asy.push({ v: true, x: x, color: color });
+          }
+        });
+        const P = A.plus, M = A.minus;
+        const cap = k => k[0].toUpperCase() + k.slice(1);
+        if (P && M && P.txt === M.txt) { lines.push(cap(P.kind) + ' ' + P.txt + '   per x → ±∞'); asy.push({ m: P.m, q: P.q, color: color }); }
+        else {
+          if (P) { lines.push(cap(P.kind) + ' ' + P.txt + '   per x → +∞'); asy.push({ m: P.m, q: P.q, from: 0, color: color }); }
+          if (M) { lines.push(cap(M.kind) + ' ' + M.txt + '   per x → −∞'); asy.push({ m: M.m, q: M.q, to: 0, color: color }); }
+        }
+        if (!lines.length) lines.push('nessuno');
+        lines.forEach(t => b.appendChild(el('div', 'domtxt', t)));
+        detail(b, 'Come si trovano', A.steps);
+        ana.appendChild(b);
+      };
       const one = (name, cls, zeros, ext, y0, color, src) => {
-        const D = domRow(name, cls, src);
+        let ST = null;
+        try { ST = N.study(src, Object.assign(evo(), { from: view.x0, to: view.x1 })); } catch (e) { ST = null; }
+        const D = domRow(name, cls, ST && ST.domain);
         // zeri sugli estremi compresi del campo di esistenza (lì f non cambia segno: la ricerca normale non li vede)
         if (D) {
           const fn = C.compile(src, evo());
@@ -1088,9 +1141,10 @@
           zeros.sort((u, v) => u.x - v.x);
         }
         block('Intersezioni di ' + name + ' con l’asse x (zeri, ' + name + ' = 0)', cls, zeros.map(z => ({ x: z.x, ans: z.x, text: 'x = ' + fx(z.x, z.kind) + (z.kind === 'tangente' ? ' (tangente)' : '') })));
+        block('Intersezione di ' + name + ' con l’asse y', cls, isFinite(y0) && view.x0 <= 0 && view.x1 >= 0 ? [{ x: 0, ans: y0, text: '(0 ; ' + fy(y0) + ')   ' + name + '(0) = ' + fy(y0) }] : [], isFinite(y0) ? 'x = 0 è fuori dall’intervallo' : 'nessuna: ' + name + '(0) non è definita' + (D && !D.has(0) ? ' (x = 0 non è nel campo di esistenza)' : ''));
+        if (ST) { signRow(name, cls, ST); asyRow(name, cls, ST, color); }
         block('Massimi relativi di ' + name, cls, ext.filter(e => e.kind === 'max').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
         block('Minimi relativi di ' + name, cls, ext.filter(e => e.kind === 'min').map(e => ({ x: e.x, ans: e.y, text: '(' + fx(e.x) + ' ; ' + fy(e.y) + ')' })));
-        block('Intersezione di ' + name + ' con l’asse y', cls, isFinite(y0) && view.x0 <= 0 && view.x1 >= 0 ? [{ x: 0, ans: y0, text: '(0 ; ' + fy(y0) + ')   ' + name + '(0) = ' + fy(y0) }] : [], isFinite(y0) ? 'x = 0 è fuori dall’intervallo' : 'nessuna: ' + name + '(0) non è definita' + (D && !D.has(0) ? ' (x = 0 non è nel campo di esistenza)' : ''));
         zeros.forEach(z => marks.push({ x: z.x, y: 0, fill: color }));
         ext.forEach(e => marks.push({ x: e.x, y: e.y, fill: color }));
       };
@@ -1129,7 +1183,7 @@
         readout.textContent = 'Tocca il grafico per leggere i valori; trascina per spostarlo.';
         resize();
         analyze();
-      } catch (e) { F = G = null; marks = []; ana.innerHTML = ''; showError(msg, e); paint(); }
+      } catch (e) { F = G = null; marks = []; asy = []; ana.innerHTML = ''; showError(msg, e); paint(); }
     }
     function zoom(factor, cx, cy) {
       if (!view) return;
