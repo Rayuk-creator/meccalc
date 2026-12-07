@@ -42,6 +42,7 @@
   // [etichetta, azione, etichetta con SHIFT, azione con SHIFT]
   const KEYS = [
     ['SHIFT', 'shift'], ['DEG', 'mode'], ['(', 'ins:('], [')', 'ins:)'], ['⌫', 'back'], ['AC', 'clear'],
+    ['x', 'ins:x', 'y', 'ins:y'], ['＝', 'ins:='], ['CALC', 'calc'], ['SOLVE', 'solve'], ['A', 'ins:A', 'B', 'ins:B'], ['C', 'ins:C', 'D', 'ins:D'],
     ['sin', 'ins:sin(', 'sin⁻¹', 'ins:asin('], ['cos', 'ins:cos(', 'cos⁻¹', 'ins:acos('], ['tan', 'ins:tan(', 'tan⁻¹', 'ins:atan('], ['x²', 'ins:^2', 'x³', 'ins:^3'], ['xʸ', 'ins:^', 'ˣ√y', 'ins:ˣ√('], ['√', 'ins:√(', '∛', 'ins:cbrt('],
     ['log', 'ins:log(', '10ˣ', 'ins:10^('], ['ln', 'ins:ln(', 'eˣ', 'ins:exp('], ['x⁻¹', 'ins:^(−1)', 'n!', 'ins:!'], ['°′″', 'dms', '→°′″', 'fmt:dms'], ['S⇔D', 'fmt:frac', 'ENG', 'fmt:eng'], ['%', 'ins:%', '|x|', 'ins:abs('],
     ['7', 'ins:7'], ['8', 'ins:8'], ['9', 'ins:9'], ['÷', 'ins:÷'], ['π', 'ins:π', 'e', 'ins:e'], ['nCr', 'ins:nCr', 'nPr', 'ins:nPr'],
@@ -59,6 +60,7 @@
     if (act === 'ins:⌟') { kl.textContent = ''; kl.classList.add('fkey'); kl.innerHTML = '<span class="nf"><span class="nn"><span class="ph"></span></span><span class="nd"><span class="ph"></span></span></span>'; b.setAttribute('aria-label', 'Frazione'); }
     b.appendChild(kl);
     if (/^ins:[0-9,]$/.test(act)) b.classList.add('num');
+    if (act === 'ins:x') b.classList.add('xkey');
     else if (/^ins:[÷×−+]$/.test(act)) b.classList.add('op');
     else if (act === 'eq') b.classList.add('eq');
     else if (act === 'clear' || act === 'back') b.classList.add('del');
@@ -83,6 +85,8 @@
     else if (act.startsWith('fmt:')) showView2(act.slice(4), true);
     else if (act.startsWith('var:')) openVarBar(act.slice(4));
     else if (act.startsWith('mem:')) memAdd(Number(act.slice(4)));
+    else if (act === 'calc') openCalcBar();
+    else if (act === 'solve') openSolveBar();
   });
   // evita che il tocco sui tasti tolga il cursore dal campo
   keys.addEventListener('mousedown', e => { if (e.target.closest('.key')) e.preventDefault(); });
@@ -162,6 +166,7 @@
     updateNatural();
     if (expr.dataset.done === '1') return;
     if (!expr.value.trim()) { setPreview(''); return; }
+    if (expr.value.indexOf('=') >= 0) { p.textContent = 'Equazione: premi SOLVE (o =) per trovare x'; p.classList.remove('big'); return; }
     try {
       const v = C.evaluate(expr.value, evOpts({}));
       const f = hasFrac(expr.value) ? fracHTML(v) : null;
@@ -174,6 +179,7 @@
     const src = expr.value.trim();
     if (!src || expr.dataset.done === '1') return !!src;
     const p = $('#preview');
+    if (src.indexOf('=') >= 0) { openSolveBar(); return false; } // un'equazione si risolve con SOLVE
     try {
       const out = {};
       const v = C.evaluate(src, evOpts(out));
@@ -200,6 +206,8 @@
       updateMem();
       return true;
     } catch (e) {
+      // x (o un'altra memoria) senza valore: si chiede il valore come con CALC
+      if (/La memoria [A-Z] è vuota/.test(e.message)) { openCalcBar(); return false; }
       p.textContent = e.message; p.classList.add('err');
       return false;
     }
@@ -264,6 +272,104 @@
     varBar.hidden = false;
   }
   function closeVarBar() { varBar.hidden = true; }
+
+  /* --- CALC e SOLVE (come sulla Casio): x come incognita --- */
+  const VNAME = n => n === 'X' ? 'x' : n === 'Y' ? 'y' : n;
+  // espressione su cui lavorare: quella scritta, o l'ultima usata con CALC/SOLVE se c'è un risultato
+  function workSrc() {
+    if (expr.dataset.done === '1') return state.lastXSrc || '';
+    return expr.value.trim();
+  }
+  function usedVars(src) {
+    try { const tk = C.tokenize(src.replace(/=/g, '+')); return C.VARS.filter(n => tk.some(t => t.t === 'var' && t.v === n)); }
+    catch (e) { return []; }
+  }
+  function barHead(title) {
+    varBar.innerHTML = '';
+    const head = el('div', 'vb-head');
+    head.appendChild(el('span', '', title));
+    const x = el('button', 'vb-close', '✕'); x.type = 'button'; x.addEventListener('click', closeVarBar);
+    head.appendChild(x); varBar.appendChild(head);
+  }
+  function barField(label, value) {
+    const d = el('label', 'vb-field');
+    d.appendChild(el('span', 'vb-lab', label));
+    const i = el('input', 'vb-in'); i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false; i.value = value;
+    d.appendChild(i); varBar.appendChild(d);
+    return i;
+  }
+  const memText = n => typeof state.vars[n] === 'number' ? toExprString(state.vars[n]) : '';
+  function showXResult(src, v, info, isX) {
+    state.ans = v; store.set('ans', v);
+    state.lastXSrc = src;
+    state.history.push({ e: src, v: v, i: info, s: isX ? 'x' : undefined });
+    if (state.history.length > 50) state.history.shift();
+    store.set('history', state.history);
+    renderHistory();
+    expr.value = toExprString(v); expr.dataset.done = '1'; state.view = null;
+    const p = $('#preview'); p.classList.remove('err', 'big'); p.textContent = info;
+    updateNatural(); updateMem();
+  }
+  function openCalcBar() {
+    const src = workSrc();
+    if (src.indexOf('=') >= 0) { openSolveBar(); return; }
+    const vars = usedVars(src);
+    if (!src || !vars.length) { toast('CALC: scrivi un’espressione con x (es. 2x² − 3x + 1), poi premi CALC'); return; }
+    barHead('CALC – ' + src.replace(/X/g, 'x').replace(/Y/g, 'y') + '  con:');
+    const ins = vars.map(n => [n, barField(VNAME(n) + ' =', memText(n))]);
+    const res = el('div', 'vb-res'); varBar.appendChild(res);
+    const go = el('button', 'btn go vb-go', 'Calcola'); go.type = 'button'; varBar.appendChild(go);
+    const run = () => {
+      res.classList.remove('err');
+      try {
+        ins.forEach(([n, i]) => {
+          if (!i.value.trim()) throw new C.CalcError('Scrivi il valore di ' + VNAME(n));
+          state.vars[n] = C.evaluate(i.value, evOpts({}));
+        });
+        store.set('vars', state.vars);
+        const v = C.evaluate(src, evOpts({}));
+        const info = ins.map(([n]) => VNAME(n) + ' = ' + C.fmt(state.vars[n], 10)).join(' ;  ');
+        showXResult(src, v, info);
+        res.textContent = '= ' + C.fmt(v, 12) + '   (cambia il valore e ricalcola)';
+        ins.forEach(([n, i]) => { i.value = memText(n); });
+        ins[0][1].select();
+      } catch (e) { res.textContent = e.message; res.classList.add('err'); }
+    };
+    go.addEventListener('click', run);
+    ins.forEach(([, i]) => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } }));
+    varBar.hidden = false;
+    ins[0][1].focus(); ins[0][1].select();
+  }
+  function openSolveBar() {
+    const src = workSrc();
+    if (!src || usedVars(src).indexOf('X') < 0) { toast('SOLVE: scrivi un’equazione con x (es. x² − 2 ＝ 7, oppure x³ − 5 che vale 0), poi premi SOLVE'); return; }
+    barHead('SOLVE – trova x in  ' + src.replace(/X/g, 'x').replace(/Y/g, 'y') + (src.indexOf('=') < 0 ? ' = 0' : ''));
+    const g = barField('Valore di partenza x =', memText('X') || '0');
+    varBar.appendChild(el('p', 'vb-hint', 'Trova la soluzione più vicina al valore di partenza (come sulla Casio). Per le altre soluzioni cambia il valore di partenza, oppure usa Equazioni.'));
+    const res = el('div', 'vb-res'); varBar.appendChild(res);
+    const go = el('button', 'btn go vb-go', 'Risolvi'); go.type = 'button'; varBar.appendChild(go);
+    const run = () => {
+      res.classList.remove('err');
+      try {
+        const guess = C.evaluate(g.value || '0', evOpts({}));
+        const o = { angle: state.angle, ans: state.ans, vars: state.vars, guess: guess };
+        const r = N.solve(src, o);
+        if (!r.roots.length) throw new C.CalcError('Nessuna soluzione trovata vicino a x = ' + C.fmt(guess, 8) + ': prova un altro valore di partenza');
+        const x = r.roots[0];
+        state.vars.X = x; store.set('vars', state.vars);
+        const [L, R] = src.indexOf('=') >= 0 ? src.split('=') : [src, '0'];
+        let chk = '';
+        try { const d = C.evaluate(L, evOpts({})) - C.evaluate(R, evOpts({})); chk = '   (primo − secondo membro = ' + C.fmt(Math.abs(d) < 1e-12 ? 0 : d, 4) + ')'; } catch (e) { /* niente verifica */ }
+        showXResult(src, x, 'SOLVE: soluzione x, salvata in X' + chk.replace('   (', ' ;  ').replace(/\)$/, ''), true);
+        res.textContent = 'x = ' + C.fmt(x, 12) + chk;
+        g.value = memText('X');
+      } catch (e) { res.textContent = e.message; res.classList.add('err'); }
+    };
+    go.addEventListener('click', run);
+    g.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+    varBar.hidden = false;
+    g.focus(); g.select();
+  }
   function memAdd(sign) {
     if (expr.value.trim() && expr.dataset.done !== '1' && !commit()) return;
     const m = (state.vars.M || 0) + sign * state.ans;
@@ -285,7 +391,7 @@
       const a = el('button', 'h-expr', item.e); a.type = 'button';
       if (hasFrac(item.e)) a.innerHTML = C.natural(item.e);
       const fv = hasFrac(item.e) ? C.fmtFrac(item.v) : null;
-      const b = el('button', 'h-val', '= ' + (fv ? fv.split('   ')[0] : C.fmt(item.v, 12))); b.type = 'button';
+      const b = el('button', 'h-val', (item.s ? item.s + ' = ' : '= ') + (fv ? fv.split('   ')[0] : C.fmt(item.v, 12))); b.type = 'button';
       if (item.i) b.title = item.i;
       a.addEventListener('click', () => { expr.value = item.e; expr.dataset.done = ''; afterEdit(); });
       b.addEventListener('click', () => { insert('ans'); state.ans = item.v; store.set('ans', item.v); afterEdit(); toast('Valore messo in ANS'); });

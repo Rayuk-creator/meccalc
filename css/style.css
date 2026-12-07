@@ -287,3 +287,13 @@ svg.beam .dM { fill: rgba(242, 162, 58, .3); stroke: var(--accent); stroke-width
 .domdet { margin-top: 4px; font-size: .88rem; }
 .domdet summary { cursor: pointer; opacity: .85; }
 .domdet .steps { margin: 4px 0 0; padding-left: 1.4em; }
+
+/* CALC e SOLVE */
+.vb-field { display: flex; align-items: center; gap: 8px; }
+.vb-lab { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.vb-in { flex: 1; min-width: 0; font: inherit; font-size: 1.1rem; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: inherit; }
+.vb-res { font-size: 1.15rem; min-height: 1.2em; }
+.vb-res.err { color: var(--ko); font-size: .95rem; }
+.vb-hint { margin: 0; font-size: .78rem; color: var(--muted); }
+.vb-go { align-self: flex-start; }
+.key.xkey .kl { font-style: italic; font-family: Georgia, 'Times New Roman', serif; font-size: 1.35rem; }
